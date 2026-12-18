@@ -244,15 +244,16 @@ function snap(){hist.push(st());fut.length=0;if(hist.length>40)hist.shift();dirt
 const el=(tag,cls,text,fn)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(fn)e.onclick=fn;return e};
 function row(parent,label,color,fn){const r=el('div','row');r.style.setProperty('--c',color);const n=el('button','name',label,fn);r.append(n);parent.append(r);return r}
 function cell(r,t,on,fn){const e=el('div','c'+(t%4==0?' b':'')+(on?' f':''));e.dataset.t=t;e.onclick=e=>{e.stopPropagation();snap();fn();render()};r.append(e);return e}
-function bar(v,items){const b=el('div','bar');items.forEach(([t,fn,on])=>{if(!t)return;const x=el('button','',t,fn);if(on)x.className='on';b.append(x)});v.append(b);return b}
+function bar(v,items){const b=el('div','bar');if(items.some(([t])=>t==='+ New Drum Pattern'||t==='+ New Piano Roll Pattern'))b.dataset.patternTools='1';items.forEach(([t,fn,on])=>{if(!t)return;const x=el('button','',t,fn);if(on)x.className='on';b.append(x)});v.append(b);return b}
 
 // ---- Drawers: top menu / bottom menu / velocity are separate from the middle view ----
 const UI={top:1,bot:1,vel:1,velH:90};try{Object.assign(UI,JSON.parse(localStorage.getItem('lr_ui')||'{}'))}catch(e){}
 const uiSave=()=>{try{localStorage.setItem('lr_ui',JSON.stringify(UI))}catch(e){}},DRN={top:'Top menu',bot:'Bottom menu',vel:'Velocity'};
 function drApply(k){const d=$(k+'d'),b=$(k+'k').querySelector('.kb');d.style.height=UI[k]?(k=='vel'?UI.velH+'px':''):'0px';b.textContent=UI[k]?'CLOSE MENU':'OPEN MENU';if(k=='bot'){const p=$('tlpad');if(p)p.classList.toggle('dock-hidden',!!UI.bot)}}
 // Moves each tab's buttons/text out of the scrolling view: into the bottom drawer (Notes: tools go to the top drawer, velocity gets its own drawer)
-function dock(){const v=$('view'),bc=$('botc'),tx=$('topx'),nt=tab=='Notes';document.querySelector('header').hidden=['Notes','Mix','Browser','File'].includes(tab);bc.replaceChildren();tx.replaceChildren();tx.className=nt?'nt':'';
-  [...v.children].forEach(k=>{const isBar=k.classList.contains('bar');if(nt){if(isBar||(k.tagName=='P'&&k.classList.contains('tiny')))tx.append(k)}else if(!k.dataset.keep&&(isBar||k.tagName=='P'))bc.append(k)});
+function dock(){const v=$('view'),bc=$('botc'),tx=$('topx'),nt=tab=='Notes',beat=tab=='Beat';document.querySelector('header').hidden=['Notes','Mix','Browser','File'].includes(tab);bc.replaceChildren();tx.replaceChildren();tx.className=(nt||beat)?'nt':'';
+  [...v.children].forEach(k=>{const isBar=k.classList.contains('bar');if(nt){if(isBar||(k.tagName=='P'&&k.classList.contains('tiny')))tx.append(k)}else if(beat&&isBar&&k.dataset.patternTools){tx.append(k)}else if(!k.dataset.keep&&(isBar||k.tagName=='P'))bc.append(k)});
+  if(beat&&tx.children.length)UI.top=1;
   $('velw').hidden=!nt;$('botw').hidden=nt||!bc.children.length;['top','bot','vel'].forEach(drApply)}
 function initDrawers(){['top','bot','vel'].forEach(k=>{const s=$(k+'k'),d=$(k+'d'),l=el('span','kl',DRN[k]),p=el('span','kp'),b=el('button','kb');p.append(el('i'));s.append(l,p,b);
   b.onclick=()=>{UI[k]=UI[k]?0:1;uiSave();drApply(k)};
