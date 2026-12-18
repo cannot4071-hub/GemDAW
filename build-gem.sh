@@ -1,0 +1,9 @@
+#!/bin/sh
+# Builds the C plugins to WebAssembly (needs clang, lld, wasi-libc, libclang-rt-dev-wasm32).
+set -e
+cd "$(dirname "$0")"
+for u in "1 gem60chorus" "2 gemmie" "3 gemq" "4 gemverb"; do
+  set -- $u
+  clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -DGEM_UNIT=$1 -nostartfiles -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -o assets/$2.wasm native/gem.c -lm
+done
+clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -nostartfiles -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -o assets/gemdx10.wasm native/gem_dx10.c -lm
