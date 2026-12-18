@@ -233,7 +233,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Looproom-RC61-APK-${{ github.run_number }}
+          name: Looproom-APK-${{ github.run_number }}
           path: ${{ runner.temp }}/Looproom.apk
           if-no-files-found: error
           retention-days: 30
