@@ -362,7 +362,7 @@ function render0(){
   $('loop').className=loopOn?'on':'';$('met').className=met?'on':'';$('count').className=countIn?'on':'';
   [...$('tabs').children].forEach(b=>b.className=b.textContent==tab?'on':'');
   if(tab=='Beat'){
-    if(pk(pat)!='d'){bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['+ New Piano Roll Pattern',()=>addPat(0,'k')],['Clone',()=>addPat(1)],['Delete pattern',delPat]]);v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
+    if(pk(pat)!='d'){bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]]);v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
     if(!P.ch[sel]||!drum(P.ch[sel]))sel=P.ch.findIndex(drum);
     P.ch.forEach((c,i)=>{if(c.type=='audio'||!drum(c))return;
       const r=row(v,c.name,COL[i%8],()=>{ctx();if(drum(c))voiceVel(G,i,ac.currentTime,0,.2,.9);else{sel=i;tab='Notes';render()}});
@@ -371,7 +371,7 @@ function render0(){
       for(let t=0;t<steps();t++){const has=notes(i).some(n=>n[0]==t);cell(r,t,has,()=>{sel=i;if(!has)grow(t);const a=notes(i);P.pats[pat][i]=has?a.filter(n=>n[0]!=t):a.concat([[t,c.base||0,1,.9]])})}});
     if(P.ch[sel]&&P.ch[sel].type!='audio'){{const vp=el('p','tiny','Velocity for '+P.ch[sel].name);vp.dataset.keep=1;v.append(vp)}velLane(v,sel)}
     bar(v,[['+ Drum from audio file',addDrums],['Fill 1/4',()=>fillSel(4)],['Fill 1/8',()=>fillSel(2)],['Fill 1/16',()=>fillSel(1)],['Shift ←',()=>shiftSel(-1)],['Shift →',()=>shiftSel(1)],['Humanize',humanizeSel],['Clear ch',()=>{snap();delete P.pats[pat][sel];render()}]]);
-    bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['+ New Piano Roll Pattern',()=>addPat(0,'k')],['Clone',()=>addPat(1)],['Rename',renamePat],['Double pattern',doublePat],['Freeplay',()=>{P.free=!P.free;render()},!!P.free],['Clear',()=>{snap();P.pats[pat]={};render()}],['Delete pattern',delPat]]);
+    bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]]);
     v.append(el('p','','LED mutes a channel. Gear opens sample/chorus. Bottom graph is velocity for the selected instrument.'))}
   if(tab=='Notes'){v.classList.add('nt');patBar(v);
     if(pk(pat)!='k'){v.append(el('p','','Notes is for Piano Roll Patterns only. Press + New Piano Roll Pattern to make one.'));return}
