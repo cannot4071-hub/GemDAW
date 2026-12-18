@@ -50,7 +50,7 @@ p{margin:8px;color:#8b9bab}
 .ed canvas.cpviz{display:block;width:100%;height:170px;background:#0e1318;border:1px solid #263440;border-radius:4px;margin:6px 0}.cpg{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;padding:6px 8px}
 .cpk{display:flex;align-items:center;gap:4px;background:#12171c;border-radius:4px;padding:4px 6px;touch-action:none}.cpk svg{flex:none;width:52px;height:52px;cursor:ns-resize}
 .cpk div{flex:1;min-width:0}.cpk b{display:block;background:#2c3948;color:#aab6c2;text-align:center;font-size:10px;letter-spacing:.5px;padding:3px 2px;border-radius:2px}.cpk span{display:block;color:var(--kc,#f0a6d8);font-size:12px;padding:6px 4px;font-variant-numeric:tabular-nums}.cpk select{margin:4px 0 0;width:100%;color:var(--kc,#f0a6d8)}.cpg.x7{--kc:#6d6948}
-.ed .xb{position:sticky;top:0;float:right;z-index:2;padding:8px 14px;font-size:16px;background:#ff6b5e;color:#000;border:0;border-radius:6px}
+.blood-ui{--blood:#ed4938;background:linear-gradient(135deg,#292b2d,#383a3c 48%,#242628);border:1px solid #555;border-radius:8px;padding:12px;color:#ddd;box-shadow:inset 0 1px 0 #666}.blood-head{display:flex;justify-content:space-between;color:#f26a56;letter-spacing:1px;font-weight:700;padding:4px 5px 12px}.blood-grid{display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:8px;align-items:center}.blood-side{display:grid;gap:12px}.blood-knob{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}.blood-knob svg{width:100%;max-width:112px;aspect-ratio:1;touch-action:none;cursor:ns-resize;filter:drop-shadow(0 3px 3px #111)}.blood-knob.big svg{max-width:190px}.blood-knob b{width:100%;box-sizing:border-box;text-align:center;background:linear-gradient(#55585a,#3c3e40);border:1px solid #626466;border-radius:3px;padding:5px 2px;font-size:10px;letter-spacing:.6px;color:#c5c5c5}.blood-knob span{font-size:11px;color:#ff806c;font-variant-numeric:tabular-nums}.blood-x100{display:flex;justify-content:center;align-items:center;gap:6px;color:#bbb;font-size:10px;margin-top:4px}.blood-x100 input{accent-color:#ed4938}.ed .xb{position:sticky;top:0;float:right;z-index:2;padding:8px 14px;font-size:16px;background:#ff6b5e;color:#000;border:0;border-radius:6px}
 .pr{display:flex;gap:4px;height:30vh;min-height:110px;margin:2px 0}.nt .bar{padding:0;gap:2px;margin:1px 0}.nt .bar button{padding:3px 6px;font-size:11px}.nt .vbar{height:30px}.nt p{margin:2px 5px}.nt .graph .lab{font-size:10px}.prsb{width:46px;flex:none;position:relative;background:#1a2129;border-radius:6px;touch-action:none}.prth{position:absolute;left:3px;right:3px;top:0;background:#ffb238;border-radius:5px;opacity:.85}
 .prg{flex:1;overflow:auto;position:relative;background:#0e1318;border-radius:4px;min-width:0}.pri{position:relative}.prkc{position:sticky;left:0;float:left;z-index:3}.pra{position:absolute;top:0}
 .pk{box-sizing:border-box;background:#e8edf2;color:#123;font-size:9px;padding-left:3px;border-bottom:1px solid #9aa7b4;user-select:none;touch-action:none}.pk.bk{background:#222;color:#ccc;margin-right:14px;border-radius:0 3px 3px 0}.pk.dn{background:#ffb238;color:#000}
@@ -124,13 +124,24 @@ function strip(g,i){if(g.s[i])return g.s[i];const x=g.x,f=x.createBiquadFilter()
 f.connect(v);
 v.connect(p);p.connect(g.out);p.connect(r);if(wantAn())p.connect(a);return set(g,i,g.s[i]={f,v,p,r,a})}
 // C plugins: GEM60CHORUS, Gemmie Compressor, Gem Quantisizer, GemVerb (native/gem.c) and GEMMIE DX10 (native/gem_dx10.c)
-const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm'},GEMW={};let GQ=null;
+const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm'},GEMW={};let GQ=null;
 async function gemLoad(x){await x.audioWorklet.addModule('gem.js');for(const k in GEMF)if(!GEMW[k]){const r=await fetch(GEMF[k]);GEMW[k]=await r.arrayBuffer();try{GEMM[k]=await WebAssembly.compile(GEMW[k])}catch(e){}}x.wg=1}
 const GEMM={};let gemBad=0;
 const gemNode=(x,u,m,notes)=>{const base={unit:u,wasm:GEMW[u],msg:Object.assign({jump:1},m||{})};if(notes&&notes.length)base.notes=notes;const opt={outputChannelCount:[2],processorOptions:base};if(u==='dx10')opt.numberOfInputs=0;const mk=o=>new AudioWorkletNode(x,'gem-fx',Object.assign({},opt,{processorOptions:Object.assign({},base,o)}));if(GEMM[u]&&!gemBad){try{return mk({mod:GEMM[u]})}catch(e){gemBad=1}}return mk({})},gemSend=(n,m)=>n.port.postMessage(m);
 const eqMsg=c=>{const q=eqOf(c),s=[];q.forEach((b,k)=>s.push([3*k,b.f],[3*k+1,b.g],[3*k+2,b.q]));s.push([12,c.eqOff?1:0]);return{set:s,apply:1}};
 const cpMsg=f=>({set:[[0,f.thr],[1,f.ratio],[2,f.att/1000],[3,f.rel/1000],[4,f.gain],[5,CPT[f.type|0][1]]],apply:1});
-function routeMaster(g){if(!g||!g.out||!g.m)return;const f=P.masterCp||(P.masterCp={on:false,thr:-18,ratio:4,att:20,rel:300,gain:0,type:1}),on=!!(g.x.wg&&f.on);if(on&&!g.mc)g.mc=gemNode(g.x,'comp',cpMsg(f));if(g.mc)gemSend(g.mc,cpMsg(f));if(g.mcOn===on)return;try{g.out.disconnect()}catch(e){}if(on){g.out.connect(g.mc);g.mc.connect(g.lim)}else g.out.connect(g.lim);g.mcOn=on}
+const BLOODDEF={on:false,preBand:.18,color:.5,preAmp:.22,x100:false,postFilter:.72,postGain:.72};
+const bloodOf=c=>{if(!c.blood)c.blood=Object.assign({},BLOODDEF);else Object.keys(BLOODDEF).forEach(k=>{if(c.blood[k]==null)c.blood[k]=BLOODDEF[k]});return c.blood};
+const bloodOn=c=>!!(c&&c.blood&&c.blood.on);
+const bloodMsg=f=>({set:[[0,f.preBand],[1,f.color],[2,f.preAmp],[3,f.x100?1:0],[4,f.postFilter],[5,f.postGain]],apply:1});
+function routeMaster(g){if(!g||!g.out||!g.m)return;
+ const cp=P.masterCp||(P.masterCp={on:false,thr:-18,ratio:4,att:20,rel:300,gain:0,type:1}),bf=P.masterBlood||(P.masterBlood=Object.assign({},BLOODDEF));
+ const bo=!!(g.x.wg&&bf.on),co=!!(g.x.wg&&cp.on);
+ if(bo&&!g.mb)g.mb=gemNode(g.x,'blood',bloodMsg(bf));if(g.mb)gemSend(g.mb,bloodMsg(bf));
+ if(co&&!g.mc)g.mc=gemNode(g.x,'comp',cpMsg(cp));if(g.mc)gemSend(g.mc,cpMsg(cp));
+ const key=(bo?1:0)+(co?2:0);if(g.masterFxKey===key)return;g.masterFxKey=key;
+ try{g.out.disconnect()}catch(e){};let n=g.out;if(bo){n.connect(g.mb);n=g.mb}if(co){n.connect(g.mc);n=g.mc}n.connect(g.lim);
+}
 const masterCpOn=()=>!!(P.masterCp&&P.masterCp.on);
 const fxMsg=f=>{f=f||FXD;return{set:[[0,f.on?1:0],[1,f.type|0],[2,f.mix==null?.5:f.mix],[3,f.noise||0],[4,f.out||0],[5,f.mono?1:0],[6,f.speed||1]],apply:1}};
 const rvMsg=r=>({set:[[0,r.size],[1,r.damp],[2,r.pre],[3,r.lo==null?160:r.lo],[4,r.hi==null?7500:r.hi]],apply:1});
@@ -143,11 +154,11 @@ async function gqInit(){try{const b=await(await fetch(GEMF.eq)).arrayBuffer(),e=
 function eqResp(c,fr,out){if(!GQ){out.fill(0);return}const e=GQ.e;e.init(ac?ac.sampleRate:48000);eqMsg(c).set.forEach(([i,v])=>e.set(i,v));e.apply();
  for(let s=0;s<fr.length;s+=512){const n=Math.min(512,fr.length-s);GQ.L.set(fr.subarray(s,s+n));e.resp(n);out.set(GQ.R.subarray(0,n),s)}}
 // Insert chain per channel: Gem Quantisizer (if EQ used) -> GEM60CHORUS (if used) -> Gemmie Compressor (if on) -> fader. Rewired only when that set changes.
-function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c);
-if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));
-if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));
-const key=(qo?1:0)+(s.c?2:0)+(ko?4:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
-const ch=[s.f,qo&&s.q,s.c,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v)}
+function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c),bo=w&&bloodOn(c);
+if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));if(bo&&!s.b)s.b=gemNode(g.x,'blood',bloodMsg(bloodOf(c)));
+if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));if(bo)gemSend(s.b,bloodMsg(bloodOf(c)));
+const key=(qo?1:0)+(s.c?2:0)+(bo?4:0)+(ko?8:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
+const ch=[s.f,qo&&s.q,s.c,bo&&s.b,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.b,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v)}
 function set(g,i,s){const c=P.ch[i],any=P.ch.some(c=>c.solo);
 if(g.x.wg&&((c.fx&&c.fx.on)||s.c)){if(!s.c)s.c=gemNode(g.x,'chorus',fxMsg(c.fx));else gemSend(s.c,fxMsg(c.fx))}
 route(g,s,c);
@@ -380,7 +391,7 @@ function render0(){
     const row=el('div','mixrow');v.append(row);
     // master
     {const s=el('div','strip');s.style.setProperty('--c','#ffb238');s.append(el('b','','Master'),mt('m'));
-      s.append(el('button',masterCpOn()?'on':'','Cp',()=>cpEdit(-1)));
+      s.append(el('button',P.masterBlood&&P.masterBlood.on?'on':'','BO',()=>bloodEdit(-1)));s.append(el('button',masterCpOn()?'on':'','Cp',()=>cpEdit(-1)));
       const f=el('div','fader'),inp=el('input');inp.type='range';inp.min=0;inp.max=2;inp.step=.01;inp.value=P.master??1;
       inp.onpointerdown=snap;inp.oninput=()=>{P.master=+inp.value;mix();dirty=1};f.append(wvCv('m'),inp,mtVert('m'));s.append(f);row.append(s)}
     P.ch.forEach((c,i)=>{const s=el('div','strip');s.style.setProperty('--c',COL[i%8]);s.append(el('b','',c.name));
@@ -388,7 +399,7 @@ function render0(){
       ms.append(el('button',c.mute?'on':'','M',()=>{snap();c.mute=!c.mute;mix();render()}));
       ms.append(el('button',c.solo?'on':'','S',()=>{snap();c.solo=!c.solo;mix();render()}));
       ms.append(el('button','','✎',()=>{const n=prompt('Channel name',c.name);if(n){snap();c.name=n;render()}}));
-      ms.append(el('button',c.fx&&c.fx.on?'on':'','⚙',()=>chEdit(i)));if(c.type=='dx10')ms.append(el('button','on','DX',()=>dxEdit(i)));if(c.type=='3x')ms.append(el('button','on','3x',()=>xgEdit(i)));if(c.type=='x1987')ms.append(el('button','on','X7 Menu',()=>x7Edit(i)));ms.append(el('button',eqOn(c)?'on':'','EQ',()=>eqEdit(i)));ms.append(el('button',c.rev>0?'on':'','Rv',()=>rvEdit(i)));ms.append(el('button',cpOn(c)?'on':'','Cp',()=>cpEdit(i)));
+      ms.append(el('button',c.fx&&c.fx.on?'on':'','⚙',()=>chEdit(i)));if(c.type=='dx10')ms.append(el('button','on','DX',()=>dxEdit(i)));if(c.type=='3x')ms.append(el('button','on','3x',()=>xgEdit(i)));if(c.type=='x1987')ms.append(el('button','on','X7 Menu',()=>x7Edit(i)));ms.append(el('button',eqOn(c)?'on':'','EQ',()=>eqEdit(i)));ms.append(el('button',c.rev>0?'on':'','Rv',()=>rvEdit(i)));ms.append(el('button',bloodOn(c)?'on':'','BO',()=>bloodEdit(i)));ms.append(el('button',cpOn(c)?'on':'','Cp',()=>cpEdit(i)));
       s.append(ms);
       const f=el('div','fader'),inp=el('input');inp.type='range';inp.min=0;inp.max=4;inp.step=.01;inp.value=c.vol;
       inp.onpointerdown=snap;inp.oninput=()=>{c.vol=+inp.value;mix();dirty=1};f.append(wvCv(i),inp,mtVert(i));s.append(f);
@@ -485,6 +496,38 @@ function cpEdit(i){ctx();const master=i===-1,c=master?null:P.ch[i];if(!master&&!
  const attachMeter=()=>{if(box.hidden||!f.on)return;const n=master?(G&&G.mc):(G&&G.s[i]&&G.s[i].k);if(n){cpMonNode=n;n.port.onmessage=e=>{const d=e.data;if(!d||d.type!=='meter')return;cpScopeDraw(cv,d);let pk=0;for(let j=0;j<d.input.length;j++)pk=Math.max(pk,d.input[j]);const db=20*Math.log10(Math.max(1e-4,pk));status.textContent='LIVE  ·  INPUT '+db.toFixed(1)+' dBFS  ·  GAIN REDUCTION '+Math.max(0,d.gr||0).toFixed(1)+' dB'};n.port.postMessage({monitor:1});return}if(!cpMonRaf)cpMonRaf=requestAnimationFrame(()=>{cpMonRaf=0;attachMeter()})};if(f.on)attachMeter();
  bar(box,[[f.on?'Compressor ON':'Compressor OFF',()=>{snap();f.on=!f.on;again()},f.on],...(!master?[['▶ Preview',()=>prev(i)]]:[]),['Done',close,true]]);
  const g=el('div','cpg');CPK.forEach(k=>g.append(knob(f,k,()=>{mix();dirty=1})));const ty=el('div','cpk'),tx=el('div'),sel=el('select');sel.replaceChildren(...CPT.map(([n],k)=>new Option(n,k)));sel.value=f.type|0;sel.onchange=()=>{snap();f.type=+sel.value;mix();dirty=1};tx.append(el('b','','TYPE'),sel);ty.append(tx);g.append(ty);box.append(g,el('p','tiny','Drag a knob up or down. Double-tap a knob to reset it. Type sets the knee: Hard 0 dB, Soft 6 dB, Vintage 12 dB.'));
+}
+function bloodEdit(i){
+ ctx();const master=i===-1,c=master?null:P.ch[i],f=master?(P.masterBlood||(P.masterBlood=Object.assign({},BLOODDEF))):bloodOf(c),box=$('ed');
+ const name=master?'Master':c.name,close=()=>{box.hidden=true;box.className='ed';mix();render()},again=()=>{mix();dirty=1};
+ box.className='ed sheet';box.hidden=false;box.innerHTML='';
+ const head=el('div','blood-head');head.append(el('span','','GEM SERIES / SATURATION'),el('span','','GEM BLOOD OVERDRIVE'));box.append(head);
+ const panel=el('div','blood-ui');panel.append(el('div','blood-head','','GEM BLOOD OVERDRIVE · '+name));
+ const grid=el('div','blood-grid'),left=el('div','blood-side'),right=el('div','blood-side'),center=el('div','blood-side');
+ const knob=(label,key,big)=>{
+  const cell=el('div','blood-knob'+(big?' big':'')),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 100');
+  const base=document.createElementNS('http://www.w3.org/2000/svg','circle'),arc=document.createElementNS('http://www.w3.org/2000/svg','path'),rim=document.createElementNS('http://www.w3.org/2000/svg','path'),needle=document.createElementNS('http://www.w3.org/2000/svg','line');
+  base.setAttribute('cx','50');base.setAttribute('cy','50');base.setAttribute('r',big?'39':'34');base.setAttribute('fill','#303234');base.setAttribute('stroke','#111');base.setAttribute('stroke-width','5');
+  rim.setAttribute('d','M50 7 A43 43 0 1 1 49.9 7');rim.setAttribute('fill','none');rim.setAttribute('stroke','#17191a');rim.setAttribute('stroke-width','5');
+  arc.setAttribute('fill','none');arc.setAttribute('stroke','#f04b38');arc.setAttribute('stroke-width',big?'5':'4');arc.setAttribute('stroke-linecap','round');
+  needle.setAttribute('stroke','#f5a08e');needle.setAttribute('stroke-width','3');needle.setAttribute('stroke-linecap','round');svg.append(rim,arc,base,needle);
+  const title=el('b','',label),val=el('span');let y0=null,n0=0;
+  const draw=()=>{const n=Math.max(0,Math.min(1,+f[key]||0)),a=(-225+n*270)*Math.PI/180,st=-225*Math.PI/180,x0=50+43*Math.cos(st),y0a=50+43*Math.sin(st),x1=50+43*Math.cos(a),y1=50+43*Math.sin(a),ang=(-225+n*270-90)*Math.PI/180;
+   arc.setAttribute('d',n>.001?`M${x0} ${y0a} A43 43 0 ${n>.666?1:0} 1 ${x1} ${y1}`:'');
+   needle.setAttribute('x1','50');needle.setAttribute('y1','50');needle.setAttribute('x2',50+(big?23:19)*Math.cos(ang));needle.setAttribute('y2',50+(big?23:19)*Math.sin(ang));val.textContent=Math.round(n*100)+'%';
+  };
+  svg.onpointerdown=e=>{snap();y0=e.clientY;n0=f[key];svg.setPointerCapture(e.pointerId)};
+  svg.onpointermove=e=>{if(y0==null)return;f[key]=Math.max(0,Math.min(1,n0+(y0-e.clientY)/180));draw();again()};
+  svg.onpointerup=svg.onpointercancel=()=>{y0=null};
+  svg.ondblclick=()=>{snap();f[key]=BLOODDEF[key];draw();again()};
+  cell.append(svg,title,val);draw();return cell;
+ };
+ left.append(knob('PRE BAND','preBand'),knob('COLOR','color'));
+ right.append(knob('POST FILTER','postFilter'),knob('POST GAIN','postGain'));
+ center.append(knob('PRE AMP','preAmp',true));
+ const xr=el('label','blood-x100'),x=el('input');x.type='checkbox';x.checked=!!f.x100;x.onchange=()=>{snap();f.x100=x.checked;again()};xr.append(x,el('span','','x100 · EXTREME DRIVE'));center.append(xr);
+ grid.append(left,center,right);panel.append(grid);box.append(panel);
+ bar(box,[[f.on?'OVERDRIVE ON':'OVERDRIVE OFF',()=>{snap();f.on=!f.on;again();bloodEdit(i)},f.on],['Reset',()=>{snap();Object.assign(f,BLOODDEF);again();bloodEdit(i)}],['Done',close,true]]);
 }
 function fxEdit(i){const c=P.ch[i],box=$('ed');if(!c.fx){snap();c.fx=Object.assign({},FXD)}const f=c.fx;box.className='ed sheet';box.hidden=false;box.innerHTML='';
 const again=()=>{mix();fxEdit(i)},fmt={mix:x=>Math.round(x*100)+'%',speed:x=>x.toFixed(1)+'x',noise:x=>Math.round(x*100)+'%',out:x=>x+' dB'};
