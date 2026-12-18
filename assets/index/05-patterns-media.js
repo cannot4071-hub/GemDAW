@@ -33,15 +33,15 @@ function auEdit(i){ctx();const c=P.ch[i],box=$('ed');if(!c||c.type!='audio')retu
   const close=()=>{box.hidden=true;box.className='ed';render()},crop=()=>span(c,b),
   fit=()=>{const[s,e]=crop();if(c.otempo>0)c.bars=Math.max(1,Math.round((e-s)*c.otempo/240))},
   chg=()=>{dirty=1;audPrep();draw()},
-  guess=()=>{const[chs,sr]=auChans(c,b),r=Stretch.detectBPM(chs,sr);if(!r){alert('Could not find a steady tempo in this clip. Type the original tempo yourself.');return false}c.otempo=r.bpm;c.bars=r.bars;return true},
+  guess=async()=>{try{const[chs,sr]=auChans(c,b),r=await Stretch.detectBPM(chs,sr);if(!r){alert('Could not find a steady tempo in this clip. Type the original tempo yourself.');return false}c.otempo=r.bpm;c.bars=r.bars;return true}catch(e){alert('Native sample DSP is unavailable. Rebuild the app with sample_dsp.wasm.');return false}},
   num=(lab,val,mn,mx,st,fn)=>{const l=el('label'),n=el('span','',lab),inp=el('input');inp.type='number';inp.min=mn;inp.max=mx;inp.step=st;inp.value=val;inp.onchange=()=>{snap();fn(+inp.value);chg()};l.append(n,inp);box.append(l)};
   function draw(){const top=box.scrollTop,[s,e]=crop(),ratio=c.bars*16*sd()/(e-s);box.innerHTML='';box.className='ed sheet';box.hidden=false;
     box.append(el('h3','',c.name+' · Pitch & tempo'));
     sl(box,'Pitch',()=>c.pit||0,-12,12,.1,x=>(x>0?'+':'')+x.toFixed(1)+' st',v=>c.pit=Math.round(v*10)/10,f=>{if(f)chg()});
     bar(box,[['−1 st',()=>{snap();c.pit=Math.max(-12,Math.round(((c.pit||0)-1)*10)/10);chg()}],['+1 st',()=>{snap();c.pit=Math.min(12,Math.round(((c.pit||0)+1)*10)/10);chg()}],['Reset pitch',()=>{snap();c.pit=0;chg()}]]);
-    bar(box,[[c.stretch?'Stretch to song tempo: ON':'Stretch to song tempo: OFF',()=>{snap();c.stretch=!c.stretch;if(c.stretch&&!(c.otempo>0)&&!guess())c.stretch=false;chg()},!!c.stretch]]);
+    bar(box,[[c.stretch?'Stretch to song tempo: ON':'Stretch to song tempo: OFF',async()=>{snap();c.stretch=!c.stretch;if(c.stretch&&!(c.otempo>0)&&!(await guess()))c.stretch=false;chg()},!!c.stretch]]);
     num('Original tempo (BPM)',c.otempo||'',30,300,.01,v=>{c.otempo=v>=30&&v<=300?v:0;if(c.otempo)fit()});
-    bar(box,[['Guess tempo',()=>{snap();if(guess())c.stretch=true;chg()}],['÷ 2',()=>{if(c.otempo>0){snap();c.otempo=Math.round(c.otempo/2*100)/100;fit();chg()}}],['× 2',()=>{if(c.otempo>0){snap();c.otempo=Math.round(c.otempo*2*100)/100;fit();chg()}}]]);
+    bar(box,[['Guess tempo',async()=>{snap();if(await guess()){c.stretch=true;chg()} }],['÷ 2',()=>{if(c.otempo>0){snap();c.otempo=Math.round(c.otempo/2*100)/100;fit();chg()}}],['× 2',()=>{if(c.otempo>0){snap();c.otempo=Math.round(c.otempo*2*100)/100;fit();chg()}}]]);
     num('Loop length (bars)',c.bars,1,256,1,v=>{c.bars=Math.max(1,Math.min(256,Math.round(v)||1));if(c.stretch||c.otempo>0)c.otempo=Math.round(c.bars*240/(e-s)*100)/100});
     box.append(el('p','tiny','Clip '+(e-s).toFixed(2)+' s · '+c.bars+' bar'+(c.bars>1?'s':'')+' · song tempo '+P.bpm+' BPM'+(c.stretch&&c.otempo>0?' · stretch ×'+ratio.toFixed(3):'')+'. Press Play in the Song tab to hear it; the first play after a change prepares the audio.'));
     bar(box,[['Channel settings',()=>{close();chEdit(i)}],['Done',close,true]]);box.scrollTop=top}
