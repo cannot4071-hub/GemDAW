@@ -2,7 +2,7 @@
 <style>
 body{margin:0;background:#1a2129;color:#e8edf2;font:11px/1.25 system-ui,sans-serif;user-select:none;display:flex;flex-direction:column;height:100vh;overflow:hidden}header,nav{flex:none}
 header,nav,.bar{display:flex;gap:4px;padding:5px;align-items:center;overflow-x:auto;white-space:nowrap}
-header{background:#12171c;position:sticky;top:0;z-index:3;flex-wrap:wrap;border-bottom:1px solid #2c3948}
+header{background:#12171c;position:sticky;top:0;z-index:3;flex-wrap:nowrap;border-bottom:1px solid #2c3948}
 button,select,input[type=number]{background:#2c3948;color:inherit;border:0;border-radius:3px;padding:5px 7px;font:inherit}
 input[type=number]{width:52px}button.on{background:#ffb238;color:#12171c}
 .row{display:flex;gap:2px;margin:2px 5px;align-items:center;width:max-content}
@@ -37,6 +37,7 @@ p{margin:8px;color:#8b9bab}
 .ed label{display:flex;gap:8px;align-items:center;padding:5px 8px}.ed label span{flex:none;width:130px;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}.ed label input{flex:1;min-width:0}.ed select{margin:4px 8px}
 .ed.sheet{inset:auto 0 0 0;max-height:62vh;border-top:2px solid #ffb238}
 #pos{font:12px ui-monospace,monospace;color:#ffb238;padding:0 4px;min-width:72px}
+#beattools{display:flex;align-items:center;gap:4px;flex:none}#beattools[hidden]{display:none}#beattools button{flex:none;white-space:nowrap}
 .tiny{font-size:11px;color:#8b9bab}
 .c.cs{border-radius:4px 0 0 4px}.c.ce{border-radius:0 4px 4px 0}.c.cs.ce{border-radius:4px}.c.sel{outline:2px solid #fff;outline-offset:-2px}
 .lbl{position:absolute;left:3px;top:6px;color:#12171c;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:1}.paint .c{touch-action:none}
@@ -79,7 +80,7 @@ p{margin:8px;color:#8b9bab}
 BPM<input type=number id=bpm min=40 max=240><button id=tap>Tap</button>Swing<input type=number id=swing min=0 max=60>
 <select id=pat></select>Len<input id=plen type=number min=1 max=128 step=1 style="width:56px">
 <button id=undo>Undo</button><button id=redo>Redo</button>
-<button id=met>Metro</button><button id=count>Count-in</button><button id=loop>Loop</button><button id=unsolo>Unsolo</button><button id=vz class=on>Viz</button>
+<button id=met>Metro</button><button id=count>Count-in</button><button id=loop>Loop</button><button id=unsolo>Unsolo</button><button id=vz class=on>Viz</button><div id=beattools hidden></div>
 </header>
 <nav id=tabs></nav><div id=topx></div></div><div class=dk id=topk></div></div>
 <main id=view></main>
@@ -245,6 +246,7 @@ const el=(tag,cls,text,fn)=>{const e=document.createElement(tag);if(cls)e.classN
 function row(parent,label,color,fn){const r=el('div','row');r.style.setProperty('--c',color);const n=el('button','name',label,fn);r.append(n);parent.append(r);return r}
 function cell(r,t,on,fn){const e=el('div','c'+(t%4==0?' b':'')+(on?' f':''));e.dataset.t=t;e.onclick=e=>{e.stopPropagation();snap();fn();render()};r.append(e);return e}
 function bar(v,items){const b=el('div','bar');if(items.some(([t])=>t==='+ New Drum Pattern'||t==='+ New Piano Roll Pattern'))b.dataset.patternTools='1';items.forEach(([t,fn,on])=>{if(!t)return;const x=el('button','',t,fn);if(on)x.className='on';b.append(x)});v.append(b);return b}
+function syncBeatTools(){const b=$('beattools');b.replaceChildren();b.hidden=tab!='Beat';if(tab=='Beat'){[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]].forEach(([t,fn])=>{const x=el('button','',t,fn);b.append(x)})}}
 
 // ---- Drawers: top menu / bottom menu / velocity are separate from the middle view ----
 const UI={top:1,bot:1,vel:1,velH:90};try{Object.assign(UI,JSON.parse(localStorage.getItem('lr_ui')||'{}'))}catch(e){}
@@ -360,9 +362,9 @@ function render0(){
   const want=tab=='Beat'?'d':tab=='Notes'?'k':null;if(want){if(pk(pat)==want)lastPat[want]=pat;else{const lp=lastPat[want],f=(lp!=null&&P.pats[lp]&&pk(lp)==want)?lp:P.pats.findIndex((_,i)=>pk(i)==want);if(f>=0)pat=f}}
   $('pat').replaceChildren(...P.pats.map((_,i)=>want&&pk(i)!=want?null:new Option((want?'':(pk(i)=='k'?'\u{1F3B9} ':'\u{1F941} '))+pname(i),i)).filter(Boolean));$('pat').value=pat;$('plen').value=+(steps()/4).toFixed(2);$('plen').max=pk(pat)=='k'?16384:128;
   $('loop').className=loopOn?'on':'';$('met').className=met?'on':'';$('count').className=countIn?'on':'';
-  [...$('tabs').children].forEach(b=>b.className=b.textContent==tab?'on':'');
+  [...$('tabs').children].forEach(b=>b.className=b.textContent==tab?'on':'');syncBeatTools();
   if(tab=='Beat'){
-    if(pk(pat)!='d'){bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]]);v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
+    if(pk(pat)!='d'){v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
     if(!P.ch[sel]||!drum(P.ch[sel]))sel=P.ch.findIndex(drum);
     P.ch.forEach((c,i)=>{if(c.type=='audio'||!drum(c))return;
       const r=row(v,c.name,COL[i%8],()=>{ctx();if(drum(c))voiceVel(G,i,ac.currentTime,0,.2,.9);else{sel=i;tab='Notes';render()}});
@@ -371,7 +373,6 @@ function render0(){
       for(let t=0;t<steps();t++){const has=notes(i).some(n=>n[0]==t);cell(r,t,has,()=>{sel=i;if(!has)grow(t);const a=notes(i);P.pats[pat][i]=has?a.filter(n=>n[0]!=t):a.concat([[t,c.base||0,1,.9]])})}});
     if(P.ch[sel]&&P.ch[sel].type!='audio'){{const vp=el('p','tiny','Velocity for '+P.ch[sel].name);vp.dataset.keep=1;v.append(vp)}velLane(v,sel)}
     bar(v,[['+ Drum from audio file',addDrums],['Fill 1/4',()=>fillSel(4)],['Fill 1/8',()=>fillSel(2)],['Fill 1/16',()=>fillSel(1)],['Shift ←',()=>shiftSel(-1)],['Shift →',()=>shiftSel(1)],['Humanize',humanizeSel],['Clear ch',()=>{snap();delete P.pats[pat][sel];render()}]]);
-    bar(v,[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]]);
     v.append(el('p','','LED mutes a channel. Gear opens sample/chorus. Bottom graph is velocity for the selected instrument.'))}
   if(tab=='Notes'){v.classList.add('nt');patBar(v);
     if(pk(pat)!='k'){v.append(el('p','','Notes is for Piano Roll Patterns only. Press + New Piano Roll Pattern to make one.'));return}
