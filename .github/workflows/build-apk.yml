@@ -1,3 +1,4 @@
+
 name: Build Looproom APK
 
 on:
@@ -100,20 +101,19 @@ jobs:
             -d out/classes \
             src/app/looproom/Main.java
 
-# Package compiled Java classes into a JAR for D8
+          # Package compiled Java classes into a JAR for D8
           jar cf out/classes.jar -C out/classes .
 
-# Convert Java bytecode into Android DEX
+          # Convert Java bytecode into Android DEX
           "$ANDROID_BUILD_TOOLS/d8" \
             --lib "$ANDROID_JAR" \
             --min-api 26 \
             --output out/dex \
-           out/classes.jar
+            out/classes.jar
 
           cp out/dex/classes.dex out/classes.dex
 
-          # Increase versionCode on every successful workflow run so the APK
-          # can be installed as an update to the previous CI build.
+          # Increase versionCode on every successful workflow run
           version_code=$((60 + GITHUB_RUN_NUMBER))
           version_name="1.0.0.0-rc60-ci.${GITHUB_RUN_NUMBER}"
 
