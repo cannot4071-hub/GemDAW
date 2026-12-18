@@ -14,6 +14,7 @@ jobs:
   build-apk:
     name: Build Android APK
     runs-on: ubuntu-latest
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -47,9 +48,10 @@ jobs:
           elif [[ -f looproom/build.sh && -f looproom/AndroidManifest.xml ]]; then
             app_dir="looproom"
           else
-            echo "Could not find build.sh and AndroidManifest.xml at the repository root or in ./looproom." >&2
+            echo "Could not find Looproom project directory." >&2
             exit 1
           fi
+
           echo "APP_DIR=$app_dir" >> "$GITHUB_ENV"
           echo "Using project directory: $app_dir"
 
@@ -57,13 +59,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           wasi_version='35.0'
           wasi_archive="wasi-sdk-${wasi_version}-x86_64-linux.tar.gz"
           wasi_url="https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/${wasi_archive}"
-          curl --fail --location --retry 3 "$wasi_url" --output "$RUNNER_TEMP/$wasi_archive"
+
+          curl --fail --location --retry 3 "$wasi_url" \
+            --output "$RUNNER_TEMP/$wasi_archive"
+
           tar -xzf "$RUNNER_TEMP/$wasi_archive" -C "$RUNNER_TEMP"
+
           wasi_root="$RUNNER_TEMP/wasi-sdk-${wasi_version}-x86_64-linux"
+
           test -x "$wasi_root/bin/clang"
+
           echo "WASI_SDK_ROOT=$wasi_root" >> "$GITHUB_ENV"
           echo "$wasi_root/bin" >> "$GITHUB_PATH"
 
@@ -72,39 +81,65 @@ jobs:
         run: |
           set -euo pipefail
           cd "$APP_DIR"
+
           cc="$WASI_SDK_ROOT/bin/clang"
           sysroot="$WASI_SDK_ROOT/share/wasi-sysroot"
+
+          # GEM Chorus, Gemmie, GEM Q and GEM Verb
           for spec in '1 gem60chorus' '2 gemmie' '3 gemq' '4 gemverb'; do
             read -r unit output <<< "$spec"
+
             "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
-              -O3 -fno-math-errno -std=c99 -Wall -DGEM_UNIT="$unit" \
-              -nostartfiles -Wl,--no-entry -Wl,--strip-all \
+              -O3 -fno-math-errno -std=c99 -Wall \
+              -DGEM_UNIT="$unit" \
+              -nostartfiles \
+              -Wl,--no-entry \
+              -Wl,--strip-all \
               -Wl,-z,stack-size=65536 \
               -o "assets/$output.wasm" native/gem.c -lm
           done
+
+          # GEM DX10
           "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
             -O3 -fno-math-errno -std=c99 -Wall \
-            -nostartfiles -Wl,--no-entry -Wl,--strip-all \
+            -nostartfiles \
+            -Wl,--no-entry \
+            -Wl,--strip-all \
             -Wl,-z,stack-size=65536 \
             -o assets/gemdx10.wasm native/gem_dx10.c -lm
+
+          # Gem Blood Overdrive
+          "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
+            -O3 -fno-math-errno -std=c99 -Wall \
+            -nostartfiles \
+            -Wl,--no-entry \
+            -Wl,--strip-all \
+            -Wl,-z,stack-size=65536 \
+            -o assets/gemblood.wasm native/gem_blood.c -lm
+
+          test -s assets/gemblood.wasm
+
+          echo "All GEM plugins compiled successfully."
 
       - name: Compile and package APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$APP_DIR"
+
           rm -rf out
           mkdir -p out/classes out/dex out/unpacked
 
+          # Compile Android Java source
           javac --release 8 -nowarn \
             -cp "$ANDROID_JAR" \
             -d out/classes \
             src/app/looproom/Main.java
 
-          # Package compiled Java classes into a JAR for D8
+          # Package classes for D8
           jar cf out/classes.jar -C out/classes .
 
-          # Convert Java bytecode into Android DEX
+          # Convert Java bytecode to Android DEX
           "$ANDROID_BUILD_TOOLS/d8" \
             --lib "$ANDROID_JAR" \
             --min-api 26 \
@@ -113,10 +148,11 @@ jobs:
 
           cp out/dex/classes.dex out/classes.dex
 
-          # Increase versionCode on every successful workflow run
-          version_code=$((60 + GITHUB_RUN_NUMBER))
-          version_name="1.0.0.0-rc60-ci.${GITHUB_RUN_NUMBER}"
+          # RC61 versioning
+          version_code=$((61 + GITHUB_RUN_NUMBER))
+          version_name="1.0.0.0-rc61-ci.${GITHUB_RUN_NUMBER}"
 
+          # Package APK resources and assets
           "$ANDROID_BUILD_TOOLS/aapt" package -f \
             -M AndroidManifest.xml \
             -0 '' \
@@ -129,69 +165,75 @@ jobs:
             --version-name "$version_name" \
             -F out/u.apk
 
+          # Add DEX file
           (
             cd out
             "$ANDROID_BUILD_TOOLS/aapt" add -0 '' u.apk classes.dex >/dev/null
+
             cd unpacked
             unzip -q ../u.apk
             zip -0 -q -X -r ../s.apk .
           )
 
-          "$ANDROID_BUILD_TOOLS/zipalign" -f 4 out/s.apk out/aligned.apk
+          # Align APK
+          "$ANDROID_BUILD_TOOLS/zipalign" \
+            -f 4 out/s.apk out/aligned.apk
+
           echo "APK_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
           echo "APK_VERSION_NAME=$version_name" >> "$GITHUB_ENV"
 
-      - name: Sign APK
+      - name: Sign APK with permanent Looproom release key
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
         run: |
           set -euo pipefail
           cd "$APP_DIR"
 
-          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && \
-                -n "${ANDROID_KEYSTORE_PASSWORD:-}" && \
-                -n "${ANDROID_KEY_ALIAS:-}" && \
-                -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
-            keystore="$RUNNER_TEMP/looproom-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-            store_password="$ANDROID_KEYSTORE_PASSWORD"
-            key_alias="$ANDROID_KEY_ALIAS"
-            key_password="$ANDROID_KEY_PASSWORD"
-            echo "Using the repository's configured release signing key."
-          else
-            keystore="$RUNNER_TEMP/looproom-ci-temporary.jks"
-            store_password='looproom-ci-temporary'
-            key_password='looproom-ci-temporary'
-            key_alias='looproom-ci'
-            keytool -genkeypair -noprompt \
-              -keystore "$keystore" \
-              -storepass "$store_password" \
-              -keypass "$key_password" \
-              -alias "$key_alias" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname 'CN=Looproom CI, OU=Development, O=Looproom, L=Unknown, S=Unknown, C=US'
-            echo '::warning::Signing secrets are not configured. This build uses a temporary key and cannot update an APK signed by a different run. Configure the four ANDROID_KEYSTORE_* repository secrets for stable signing.'
-          fi
+          # Require all four permanent signing secrets
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
 
-          export LOOPROOM_STORE_PASSWORD="$store_password"
-          export LOOPROOM_KEY_PASSWORD="$key_password"
+          keystore="$RUNNER_TEMP/looproom-release.p12"
+
+          # Decode the PKCS12 keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" \
+            | base64 --decode > "$keystore"
+
+          test -s "$keystore"
+
+          echo "Using the configured permanent Looproom signing key."
+
+          # Sign APK
+          export LOOPROOM_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          export LOOPROOM_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+
           "$ANDROID_BUILD_TOOLS/apksigner" sign \
             --ks "$keystore" \
-            --ks-key-alias "$key_alias" \
+            --ks-type PKCS12 \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:LOOPROOM_STORE_PASSWORD \
             --key-pass env:LOOPROOM_KEY_PASSWORD \
             --out "$RUNNER_TEMP/Looproom.apk" \
             out/aligned.apk
-          "$ANDROID_BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/Looproom.apk"
+
+          # Verify APK signature
+          "$ANDROID_BUILD_TOOLS/apksigner" verify \
+            --verbose \
+            "$RUNNER_TEMP/Looproom.apk"
+
+          echo "APK signing and verification completed."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Looproom-APK-${{ github.run_number }}
+          name: Looproom-RC61-APK-${{ github.run_number }}
           path: ${{ runner.temp }}/Looproom.apk
           if-no-files-found: error
           retention-days: 30
