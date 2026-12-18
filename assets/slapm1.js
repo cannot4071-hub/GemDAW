@@ -10,30 +10,24 @@ function render(note){const m=M[note<41?0:1],ratio=2**((note-m.root)/12),sr=m.sr
     const t0=c[i+1],tau=c[i+2],att=c[i+3],A=c[i+4],B=c[i+5],w=2*Math.PI*f/sr,cw=Math.cos(w),sw=Math.sin(w),first=Math.max(0,Math.ceil(t0*sr)),x0=first/sr-t0;
     let co=Math.cos(2*Math.PI*f*x0),si=Math.sin(2*Math.PI*f*x0),e=Math.exp(-x0/tau),q=Math.exp(-x0/att);const de=Math.exp(-1/(tau*sr)),dq=Math.exp(-1/(att*sr));
     for(let k=first;k<n;k++){out[k]+=(A*co+B*si)*e*(1-q);const z=co*cw-si*sw;si=si*cw+co*sw;co=z;e*=de;q*=dq;if(e<1e-5)break}}
-  // Find a musically stable loop after the initial slap transient. The loop
-  // repeats only while the key is held, so notes can sustain for any duration.
-  const minStart=Math.floor(.055*sr),maxStart=Math.floor(.125*sr);
-  const minEnd=Math.floor(.205*sr),maxEnd=Math.min(n-250,Math.floor(.295*sr));
-  let loopStart=minStart,loopEnd=maxEnd,best=Infinity;
-  for(let a=minStart;a<=maxStart;a+=12){
-    for(let b=Math.max(minEnd,a+Math.floor(.12*sr));b<=maxEnd;b+=12){
-      const len=32;let score=0;
-      for(let q=0;q<len;q++){
-        const d=out[a+q]-out[b-len+q];
-        score+=d*d;
-      }
-      const edge=out[a]-out[b-1];
-      const slope=(out[a+1]-out[a])-(out[b-1]-out[b-2]);
-      score=score/len+edge*edge*.5+slope*slope*8;
-      if(score<best){best=score;loopStart=a;loopEnd=b}
-    }
-  }
   for(let k=0,L=200;k<L;k++)out[n-1-k]*=k/L;
-  return{data:out,sr,loopStart:loopStart/sr,loopEnd:loopEnd/sr}}
-function voice(x,to,t,note,vel){let b=cache.get(note),loop=null;if(!b){const r=render(note);b=x.createBuffer(1,r.data.length,r.sr);b.copyToChannel(r.data,0);loop={start:r.loopStart,end:r.loopEnd};cache.set(note,{buffer:b,loop})}else{loop=b.loop;b=b.buffer}
-  const src=x.createBufferSource(),gn=x.createGain();src.buffer=b;src.loop=true;src.loopStart=loop.start;src.loopEnd=loop.end;
-  gn.gain.setValueAtTime(vel,t);src.connect(gn);gn.connect(to);src.start(t);
-  let released=false;
-  return{stop(at){if(released)return;released=true;const now=x.currentTime,when=Math.max(at,now);gn.gain.cancelScheduledValues(when);gn.gain.setValueAtTime(gn.gain.value,when);gn.gain.linearRampToValueAtTime(0,when+.065);try{src.stop(when+.07)}catch(e){}}}}
+  return{data:out,sr}}
+function voice(x,to,t,note,vel){let b=cache.get(note);if(!b){const r=render(note);b=x.createBuffer(1,r.data.length,r.sr);b.copyToChannel(r.data,0);cache.set(note,b)}
+  const m=M[note<41?0:1],ratio=2**((note-m.root)/12),parts=m.f||(m.f=unpack(m.c));
+  const src=x.createBufferSource(),gn=x.createGain();src.buffer=b;gn.gain.setValueAtTime(vel,t);src.connect(gn);gn.connect(to);src.start(t);
+  // Keep the original slap transient, then sustain its strongest stable partials
+  // with free-running sine oscillators. No sample or waveform section is looped.
+  const grouped=new Map(),bank=[];
+  for(let i=0;i<parts.length;i+=6){const f=parts[i]*ratio,tau=parts[i+2],a=parts[i+4],bb=parts[i+5];
+    if(tau<.12||f<25||f>x.sampleRate*.42)continue;
+    const key=Math.round(f),amp=Math.hypot(a,bb);
+    if(amp<.015)continue;
+    const g=grouped.get(key);if(g)g.amp+=amp;else grouped.set(key,{freq:f,amp})}
+  const tones=Array.from(grouped.values()).sort((a,b)=>b.amp-a.amp).slice(0,32),sum=tones.reduce((v,p)=>v+p.amp,0)||1;
+  for(const p of tones){const osc=x.createOscillator(),level=x.createGain();osc.type='sine';osc.frequency.setValueAtTime(p.freq,t);
+    level.gain.setValueAtTime(0,t);level.gain.linearRampToValueAtTime(vel*.16*p.amp/sum,t+.22);
+    osc.connect(level);level.connect(to);osc.start(t);bank.push({osc,level})}
+  return{stop(at){gn.gain.setValueAtTime(vel,at);gn.gain.linearRampToValueAtTime(0,at+.02);try{src.stop(at+.025)}catch(e){}
+    for(const p of bank){p.level.gain.cancelScheduledValues(at);p.level.gain.setValueAtTime(p.level.gain.value,at);p.level.gain.linearRampToValueAtTime(0,at+.12);try{p.osc.stop(at+.13)}catch(e){}}}}}
 g.SlapM1={render,voice};
 })(typeof window!='undefined'?window:globalThis);
