@@ -1,0 +1,258 @@
+name: C-to-WASM+APK
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Compile C to WASM and build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-35/android.jar" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+
+      - name: Locate Looproom project directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f build.sh && -f AndroidManifest.xml ]]; then
+            app_dir="."
+          elif [[ -f looproom/build.sh && -f looproom/AndroidManifest.xml ]]; then
+            app_dir="looproom"
+          else
+            echo "Could not find Looproom project directory." >&2
+            exit 1
+          fi
+
+          echo "APP_DIR=$app_dir" >> "$GITHUB_ENV"
+          echo "Using project directory: $app_dir"
+
+      - name: Install WASI SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          wasi_version='35.0'
+          wasi_archive="wasi-sdk-${wasi_version}-x86_64-linux.tar.gz"
+          wasi_url="https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/${wasi_archive}"
+
+          curl --fail --location --retry 3 "$wasi_url" \
+            --output "$RUNNER_TEMP/$wasi_archive"
+
+          tar -xzf "$RUNNER_TEMP/$wasi_archive" -C "$RUNNER_TEMP"
+
+          wasi_root="$RUNNER_TEMP/wasi-sdk-${wasi_version}-x86_64-linux"
+
+          test -x "$wasi_root/bin/clang"
+
+          echo "WASI_SDK_ROOT=$wasi_root" >> "$GITHUB_ENV"
+          echo "$wasi_root/bin" >> "$GITHUB_PATH"
+
+      - name: Compile all C sources to WebAssembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          cc="$WASI_SDK_ROOT/bin/clang"
+          sysroot="$WASI_SDK_ROOT/share/wasi-sysroot"
+
+          # GEM Chorus, Gemmie, GEM Q and GEM Verb (shared source, separate units)
+          for spec in '1 gem60chorus' '2 gemmie' '3 gemq' '4 gemverb'; do
+            read -r unit output <<< "$spec"
+
+            "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
+              -O3 -fno-math-errno -std=c99 -Wall \
+              -DGEM_UNIT="$unit" \
+              -nostartfiles \
+              -Wl,--no-entry \
+              -Wl,--strip-all \
+              -Wl,-z,stack-size=65536 \
+              -o "assets/$output.wasm" native/gem.c -lm
+          done
+
+          # GEM DX10
+          "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
+            -O3 -fno-math-errno -std=c99 -Wall \
+            -nostartfiles \
+            -Wl,--no-entry \
+            -Wl,--strip-all \
+            -Wl,-z,stack-size=65536 \
+            -o assets/gemdx10.wasm native/gem_dx10.c -lm
+
+          # GEM Blood Overdrive (standalone stereo insert)
+          "$cc" --target=wasm32 \
+            -O3 -nostdlib \
+            -Wl,--no-entry \
+            -Wl,--strip-all \
+            -Wl,--export-memory \
+            -Wl,--initial-memory=131072 \
+            -Wl,--max-memory=16777216 \
+            -o assets/gemblood.wasm native/gem_blood.c
+
+          # Sample DSP: WSOLA time-stretch, cubic resampling and BPM detection
+          # This file is required by assets/index/00-sample-dsp.js.
+          "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
+            -O3 -fno-math-errno -std=c99 -Wall \
+            -nostartfiles \
+            -Wl,--no-entry \
+            -Wl,--export-memory \
+            -Wl,--strip-all \
+            -Wl,-z,stack-size=131072 \
+            -o assets/sample_dsp.wasm native/sample_dsp.c -lm
+
+          # Fail the build if any expected WebAssembly asset is missing or empty.
+          for wasm in \
+            assets/gem60chorus.wasm \
+            assets/gemmie.wasm \
+            assets/gemq.wasm \
+            assets/gemverb.wasm \
+            assets/gemdx10.wasm \
+            assets/gemblood.wasm \
+            assets/sample_dsp.wasm; do
+            test -s "$wasm" || { echo "Missing or empty WASM output: $wasm" >&2; exit 1; }
+          done
+
+          echo "All C sources compiled to WebAssembly successfully."
+
+      - name: Compile and package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          rm -rf out
+          mkdir -p out/classes out/dex out/unpacked
+
+          # Compile Android Java source
+          javac --release 8 -nowarn \
+            -cp "$ANDROID_JAR" \
+            -d out/classes \
+            src/app/looproom/Main.java
+
+          # Package classes for D8
+          jar cf out/classes.jar -C out/classes .
+
+          # Convert Java bytecode to Android DEX
+          "$ANDROID_BUILD_TOOLS/d8" \
+            --lib "$ANDROID_JAR" \
+            --min-api 26 \
+            --output out/dex \
+            out/classes.jar
+
+          cp out/dex/classes.dex out/classes.dex
+
+          # RC64 version
+          version_code=64
+          version_name="1.0.0.0-rc64"
+
+          # Package Android resources and all assets, including freshly-built WASM.
+          "$ANDROID_BUILD_TOOLS/aapt" package -f \
+            -M AndroidManifest.xml \
+            -0 '' \
+            -S res \
+            -A assets \
+            -I "$ANDROID_JAR" \
+            --min-sdk-version 26 \
+            --target-sdk-version 34 \
+            --version-code "$version_code" \
+            --version-name "$version_name" \
+            -F out/u.apk
+
+          # Add DEX file
+          (
+            cd out
+            "$ANDROID_BUILD_TOOLS/aapt" add -0 '' u.apk classes.dex >/dev/null
+
+            cd unpacked
+            unzip -q ../u.apk
+            zip -0 -q -X -r ../s.apk .
+          )
+
+          # Align APK
+          "$ANDROID_BUILD_TOOLS/zipalign" \
+            -f 4 out/s.apk out/aligned.apk
+
+          echo "APK_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "APK_VERSION_NAME=$version_name" >> "$GITHUB_ENV"
+
+      - name: Sign APK with permanent Looproom release key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          # Require all four permanent signing secrets
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+
+          keystore="$RUNNER_TEMP/looproom-release.p12"
+
+          # Decode the PKCS12 keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" \
+            | base64 --decode > "$keystore"
+
+          test -s "$keystore"
+          echo "Using the configured permanent Looproom signing key."
+
+          # Sign APK
+          export LOOPROOM_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          export LOOPROOM_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+
+          "$ANDROID_BUILD_TOOLS/apksigner" sign \
+            --ks "$keystore" \
+            --ks-type PKCS12 \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:LOOPROOM_STORE_PASSWORD \
+            --key-pass env:LOOPROOM_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/Looproom.apk" \
+            out/aligned.apk
+
+          # Verify APK signature
+          "$ANDROID_BUILD_TOOLS/apksigner" verify \
+            --verbose \
+            "$RUNNER_TEMP/Looproom.apk"
+
+          echo "APK signing and verification completed."
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Looproom-APK-${{ github.run_number }}
+          path: ${{ runner.temp }}/Looproom.apk
+          if-no-files-found: error
+          retention-days: 30
