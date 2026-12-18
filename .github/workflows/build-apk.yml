@@ -101,14 +101,14 @@ jobs:
             src/app/looproom/Main.java
 
 # Package compiled Java classes into a JAR for D8
-jar cf out/classes.jar -C out/classes .
+          jar cf out/classes.jar -C out/classes .
 
 # Convert Java bytecode into Android DEX
-"$ANDROID_BUILD_TOOLS/d8" \
-  --lib "$ANDROID_JAR" \
-  --min-api 26 \
-  --output out/dex \
-  out/classes.jar
+          "$ANDROID_BUILD_TOOLS/d8" \
+            --lib "$ANDROID_JAR" \
+            --min-api 26 \
+            --output out/dex \
+           out/classes.jar
 
           cp out/dex/classes.dex out/classes.dex
 
