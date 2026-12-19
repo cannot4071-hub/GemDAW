@@ -156,6 +156,22 @@ jobs:
             -Wl,-z,stack-size=131072 \
             -o assets/sample_dsp.wasm native/sample_dsp.c -lm
 
+          # RC73 analysis and MIDI editing DSP helpers (freestanding, no runtime imports).
+          "$cc" --target=wasm32 -O3 -ffreestanding -fno-builtin -nostdlib \
+            -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory \
+            -Wl,--initial-memory=131072 -Wl,--max-memory=16777216 \
+            -o assets/gem_meter.wasm native/gem_meter.c
+
+          "$cc" --target=wasm32 -O3 -ffreestanding -fno-builtin -nostdlib \
+            -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory \
+            -Wl,--initial-memory=2097152 -Wl,--max-memory=16777216 \
+            -o assets/gem_audio_tools.wasm native/gem_audio_tools.c
+
+          "$cc" --target=wasm32 -O3 -ffreestanding -fno-builtin -nostdlib \
+            -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory \
+            -Wl,--initial-memory=131072 -Wl,--max-memory=16777216 \
+            -o assets/gem_midi_math.wasm native/gem_midi_math.c
+
           # Fail the build if any expected WebAssembly asset is missing or empty.
           for wasm in \
             assets/gem60chorus.wasm \
@@ -167,7 +183,10 @@ jobs:
             assets/gemblood.wasm \
             assets/gemdelay.wasm \
             assets/gembeat.wasm \
-            assets/sample_dsp.wasm; do
+            assets/sample_dsp.wasm \
+            assets/gem_meter.wasm \
+            assets/gem_audio_tools.wasm \
+            assets/gem_midi_math.wasm; do
             test -s "$wasm" || { echo "Missing or empty WASM output: $wasm" >&2; exit 1; }
           done
 
@@ -200,9 +219,9 @@ jobs:
 
           cp out/dex/classes.dex out/classes.dex
 
-          # RC72 version
-          version_code=72
-          version_name="1.0.0.0-rc72"
+          # RC73 version
+          version_code=73
+          version_name="1.0.0.0-rc73"
 
           # Package Android resources and all assets, including freshly-built WASM.
           "$ANDROID_BUILD_TOOLS/aapt" package -f \
