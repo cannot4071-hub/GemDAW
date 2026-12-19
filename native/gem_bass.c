@@ -49,7 +49,7 @@ static unsigned long sampleClock=0,lastOnClock=~0ul;
 static int stage=0; /* 0 off, 1 attack, 2 decay, 3 sustain, 4 release */
 static float amp=0.f,ampSmooth=0.f,filterEnv=0.f,clickEnv=0.f,noteVelocity=.9f;
 static float attackStep=0.f,decayK=1.f,releaseK=1.f,filterDecayK=1.f;
-static float filterG=0.f,filterK=1.f,filterA1=1.f,filterA2=0.f,filterA3=0.f;
+static float filterK=1.f,filterA1=1.f,filterA2=0.f,filterA3=0.f;
 static float ic1eq=0.f,ic2eq=0.f;
 static float cutoffBase=900.f,resonanceQ=1.f,pluck=0.f,drive=0.f,level=1.f,glideTime=.08f;
 static uint32_t noiseSeed=0x6d2b79f5u;
@@ -106,7 +106,7 @@ static void eq_coeffs(void){
 }
 static void filter_coeffs(float cutoff,float q){
   float g=tanf(PI*clampf(cutoff,35.f,.44f*sr)/sr);
-  filterK=1.f/fmaxf(.5f,q);filterG=g;
+  filterK=1.f/fmaxf(.5f,q);
   filterA1=1.f/(1.f+g*(g+filterK));filterA2=g*filterA1;filterA3=g*filterA2;
 }
 static float lowpass(float x){
