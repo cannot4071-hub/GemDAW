@@ -5,7 +5,9 @@ A free DAW-like application for Android.
 Looproom is an Android DAW-like app for creating beats, arranging patterns, and creating sounds with built-in instruments and effects.
 
 > **Status**: Release candidate. Some features and layouts may change.
+
 > **Latest release**: 1.0.0.0-rc64
+
 > **Project version**: 1.0.0.0-rc64
 
 ## Features
