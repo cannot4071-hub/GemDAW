@@ -20,7 +20,7 @@ const GDM=['NORMAL','INVERT','P.PONG'];
 function dlyEdit(i){
  ctx();const c=P.ch[i],f=dlyOf(c),box=$('ed');
  const close=()=>{box.hidden=true;box.className='ed';mix();render()},again=()=>{mix();dirty=1};
- box.className='ed sheet';box.hidden=false;box.innerHTML='';
+ box.className='ed fx-full';box.hidden=false;box.innerHTML='';
  box.append(el('h3','','GemDelay · '+c.name));
  if(!ac.wg)box.append(el('p','tiny','The audio engine is still loading, or this WebView has no AudioWorklet.'));
  const info=el('p','tiny'),sumTxt=()=>{const ms=Math.round(dlySec(f)*1000);return(f.on?'ON':'OFF — tap the button below to hear it')+'  ·  delay '+ms+' ms ('+gdBeat(f.time)+(f.ofs?' '+(f.ofs>0?'+':'')+Math.round(f.ofs*.25*60000/Math.max(20,P.bpm||120))+' ms':'')+' at '+P.bpm+' BPM)'};

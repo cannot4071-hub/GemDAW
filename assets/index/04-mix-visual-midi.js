@@ -46,7 +46,7 @@ const eqOf=c=>c.eq||(c.eq=DEQ.map(b=>Object.assign({},b))),rvOf=c=>c.rvb||(c.rvb
 function prev(i){ctx();const c=P.ch[i];if(drum(c))voiceVel(G,i,ac.currentTime,0,.2,.9);else[0,4,7].forEach(o=>voiceVel(G,i,ac.currentTime,(c.base||60)+o,.9,.8))}
 function rvApply(i,full){mix()}
 // Each channel owns its reverb: send level + decay, damping, pre-delay
-function rvEdit(i){ctx();const c=P.ch[i],rb=rvOf(c),box=$('ed'),pc=x=>Math.round(x*100)+'%';box.className='ed sheet';box.hidden=false;box.innerHTML='';box.append(el('h3','','GemVerb · '+c.name));
+function rvEdit(i){ctx();const c=P.ch[i],rb=rvOf(c),box=$('ed'),pc=x=>Math.round(x*100)+'%';box.className='ed fx-full';box.hidden=false;box.innerHTML='';box.append(el('h3','','GemVerb · '+c.name));
   sl(box,'Send / wet',()=>c.rev,0,1,.01,pc,v=>c.rev=v,()=>rvApply(i,0));
   sl(box,'Decay',()=>rb.size,.2,5,.1,x=>x.toFixed(1)+' s',v=>rb.size=v,f=>rvApply(i,f));
   sl(box,'Damping',()=>rb.damp,0,1,.01,pc,v=>rb.damp=v,f=>rvApply(i,f));

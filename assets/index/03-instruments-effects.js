@@ -78,7 +78,7 @@ function cpScopeDraw(cv,d){const c=cv.getContext('2d'),W=cv.width,H=cv.height,to
 }
 function cpEdit(i){ctx();const master=i===-1,c=master?null:P.ch[i];if(!master&&!c)return;const f=master?(P.masterCp||(P.masterCp={on:false,thr:-18,ratio:4,att:20,rel:300,gain:0,type:1})):(c.cp||(cpOf(c))),name=master?'Master':c.name,box=$('ed');mix();cpMonitorStop();
  const again=()=>{mix();cpEdit(i)},close=()=>{cpMonitorStop();box.hidden=true;box.className='ed';render()};
- box.className='ed sheet';box.hidden=false;box.innerHTML='';box.append(el('h3','','Gemmie Compressor · '+name));
+ box.className='ed fx-full';box.hidden=false;box.innerHTML='';box.append(el('h3','','Gemmie Compressor · '+name));
  if(!ac.wg)box.append(el('p','tiny','Gemmie engine is still loading, or this WebView has no AudioWorklet.'));
  const cv=el('canvas','cpviz');cv.width=960;cv.height=190;const status=el('p','tiny',f.on?'Play audio to see the live input/output envelope and gain reduction.':'Enable the compressor and play audio to see the live dynamics scope.');cpScopeDraw(cv,null);box.append(cv,status);
  const attachMeter=()=>{if(box.hidden||!f.on)return;const n=master?(G&&G.mc):(G&&G.s[i]&&G.s[i].k);if(n){cpMonNode=n;n.port.onmessage=e=>{const d=e.data;if(!d||d.type!=='meter')return;cpScopeDraw(cv,d);let pk=0;for(let j=0;j<d.input.length;j++)pk=Math.max(pk,d.input[j]);const db=20*Math.log10(Math.max(1e-4,pk));status.textContent='LIVE  ·  INPUT '+db.toFixed(1)+' dBFS  ·  GAIN REDUCTION '+Math.max(0,d.gr||0).toFixed(1)+' dB'};n.port.postMessage({monitor:1});return}if(!cpMonRaf)cpMonRaf=requestAnimationFrame(()=>{cpMonRaf=0;attachMeter()})};if(f.on)attachMeter();
@@ -88,7 +88,7 @@ function cpEdit(i){ctx();const master=i===-1,c=master?null:P.ch[i];if(!master&&!
 function bloodEdit(i){
  ctx();const master=i===-1,c=master?null:P.ch[i],f=master?(P.masterBlood||(P.masterBlood=Object.assign({},BLOODDEF))):bloodOf(c),box=$('ed');
  const name=master?'Master':c.name,close=()=>{box.hidden=true;box.className='ed';mix();render()},again=()=>{mix();dirty=1};
- box.className='ed sheet';box.hidden=false;box.innerHTML='';
+ box.className='ed fx-full';box.hidden=false;box.innerHTML='';
  const head=el('div','blood-head');head.append(el('span','','GEM SERIES / SATURATION'),el('span','','GEM BLOOD OVERDRIVE'));box.append(head);
  const panel=el('div','blood-ui');panel.append(el('div','blood-head','','GEM BLOOD OVERDRIVE · '+name));
  const grid=el('div','blood-grid'),left=el('div','blood-side'),right=el('div','blood-side'),center=el('div','blood-side');
