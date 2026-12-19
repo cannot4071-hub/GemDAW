@@ -1,2 +1,86 @@
-# looproom
+# Looproom
+
 A free DAW-like application for Android.
+
+Looproom is an Android DAW-like app for creating beats, arranging patterns, and creating sounds with built-in instruments and effects.
+
+> **Status**: Release candidate. Some features and layouts may change.
+> **Latest release**: 1.0.0.0-rc64
+> **Project version**: 1.0.0.0-rc64
+
+## Features
+
+### Make beats (Beat tab)
+- Every new project gets 11 drums.
+- With alternate variants for some samples.
+- Crop samples to fit your beat.
+> Some samples have silence, so you might have to trim them out.
+
+### Piano roll (Notes tab)
+- Play notes using the on-screen piano keys.
+- Copy, cut, and paste notes.
+- Select, move, and stretch notes.
+- Supports external keyboards connected through USB OTG.
+> A keyboard is recommended for playing notes. Not compulsary, the app still works.
+
+### Song arrangement (Song tab)
+- Arrange patterns in a grid, each pattern gets its own track. (Can be muted/unmuted.)
+- Use the **Hand** button from the bottom dock to move around the layout.
+> The layout may change in future releases.
+
+### Mixing (Mix tab)
+- Adjust track volumes in a mixer inspired by real-world mixing desks, adjusted to your fingers.
+- View live audio feedback beside track volume.
+- Use built-in mixing/mastering effects.
+> The layout is planned to be changed in future releases.
+
+### Samples and plugins (Browser tab)
+- Add built-in samples through the browser.
+- Add built-in plugins from the browser's bottom dock.
+> We can't use Windows/Linux/macOS plugins, make an issue on which plugin you want cloned.
+
+### Projects and MIDI (File tab)
+- Import and export Looproom projects from the **File** menu.
+- Export songs/patterns as .mp3, .wav, .m4a, .flac and .ogg
+- Import MIDI files.
+> Exporting MIDI files is planned.
+
+### Additional support (Settings tab)
+- Supports decimal BPM values.
+- Replace **Hand** button on Song tab with a mousepad-like square.
+- Offers using ANGLE as the main OpenGL driver. (App restart required.)
+> **WARNING**: USING ANGLE IS ***EXPERIMENTAL*** TERRITORY, LIKE WALKING ON THIN ICE, IT MAY AFFECT HOW THE APP BEHAVES, IT MAY PERFORM WELL ON SOME DEVICES BUT MOST DON'T ENDORSE IT WELL.
+
+### Credits (a tab)
+- Click it for funnies.
+
+## Included plugins
+
+### Mixing and mastering
+- **GemVerb** — Smart reverb.
+- **GEM60CHORUS** — Remade JUNO 60 CHORUS, based on documentation, no reverse engineering required.
+- **Gem Blood Overdrive** — Real-time audio distortion.
+- **Gem Quantisizer** — Real-time audio equalizer.
+- **Gemmie Compressor** — Real-time compressor/limiter.
+
+### Instruments
+- **GEM-X1987** — DX7 implementation with `.syx` file import support.
+- **GEMMIE DX10** — Reimplementation of Paul Kellett’s DX10 synth.
+- **Gemmie Slap M1** — Slap bass instrument.
+- **GEM SF PLAYER** — Plays SoundFont 2 files.
+- **3x-Gem** — Three-oscillator synth, best used with chorus.
+
+## Installation
+
+Download the latest APK from the [Releases](https://github.com/cannot4071-hub/looproom/releases) page and install it on your Android device.
+> Looproom is still in release candidacy, a pre-alpha stage, please report issues and feature requests.
+
+
+## Feedback
+
+Looproom is still evolving. Try it out, explore what it can do, and share feedback or report issues through the repository’s issue tracker.
+
+---
+
+What does Looproom offer?
+I don’t know either, let’s find out together. Yeah?
