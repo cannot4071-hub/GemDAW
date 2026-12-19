@@ -5,7 +5,7 @@
 // Nothing here is saved with a project; it is rebuilt after loading. A miss always falls back to live synthesis.
 const CA=new Map(),CQ=[],CHOT=40e6,CALL=240e6;let cUse=0,cBusy=0;
 // channel fields that only affect the mixer strip, not the rendered note audio
-const CX=new Set(['vol','pan','mute','solo','rev','rvb','eq','eqOff','cmp','fx','gain','panAmt','cut','name','data']);
+const CX=new Set(['vol','pan','mute','solo','rev','rvb','eq','eqOff','cmp','dly','fx','gain','panAmt','cut','name','data']);
 const cacheable=c=>!!c&&!['audio','dx10','x1987','m1'].includes(c.type)&&!(c.type=='sf2'&&!(c.sf&&SFS[c.sf.id]));
 const ckey=(p,i)=>i+'|'+JSON.stringify(P.ch[i],(k,v)=>CX.has(k)?undefined:v)+'|'+JSON.stringify((P.pats[p]||{})[i]||[])+'|'+steps(p)+'|'+sd().toFixed(5)+'|'+P.swing+'|'+ac.sampleRate;
 const zip=async f=>{const n=f.length,u=new Uint8Array(f.buffer,f.byteOffset,n*4),s=new Uint8Array(n*4);for(let b=0;b<4;b++)for(let k=0;k<n;k++)s[b*n+k]=u[k*4+b];

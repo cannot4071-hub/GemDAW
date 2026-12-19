@@ -1,5 +1,6 @@
 // GemDSP worklet: runs one of the C plugins (native/gem.c -> WebAssembly) on an audio node.
 //   unit 'chorus' = GEM60CHORUS, 'comp' = Gemmie Compressor, 'eq' = Gem Quantisizer, 'verb' = GemVerb
+//   unit 'delay'  = GemDelay (native/gem_delay.c): tempo-synced stereo delay insert
 //   unit 'dx10'   = GEMMIE DX10 (native/gem_dx10.c): eight-voice FM. Notes in, no audio input.
 // Messages: {set:[[index,value],...], apply:1, jump:1, notes:[{t,k:'on'|'off'|'all',n,v}]}
 class GemFx extends AudioWorkletProcessor{
@@ -13,6 +14,7 @@ class GemFx extends AudioWorkletProcessor{
     if(this.u==='dx10')return;
     // silence limit before a reverb/chorus stops running: reverb tail (decay + pre-delay) or chorus delay line
     if(this.u==='verb'&&d.set){let t=1.6,p=0;for(const[i,v]of d.set){if(i===0)t=v;if(i===2)p=v}this.tail=(t*1.3+p+.5)*sampleRate}
+    else if(this.u==='delay'&&d.set){let t=.4,f=0;for(const[i,v]of d.set){if(i===5)t=v;if(i===3)f=v}const g=Math.min(.97,f*.97),n=g>.01?Math.min(60,Math.ceil(Math.log(1e-4)/Math.log(g))):1;this.tail=(Math.min(t*(n+1),40)+.5)*sampleRate}
     else if(this.u==='chorus')this.tail=.5*sampleRate;this.idle=0}
   process(ins,outs){if(this.dead)return false;const o=outs[0];if(!o||!o.length)return true;const n=o[0].length;
     if(this.u==='dx10'){
