@@ -8,6 +8,9 @@ for u in "1 gem60chorus" "2 gemmie" "3 gemq" "4 gemverb"; do
 done
 clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -nostartfiles -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -o assets/gemdx10.wasm native/gem_dx10.c -lm
 
+# GemBass (standalone monophonic instrument)
+clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -nostartfiles -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -o assets/gembass.wasm native/gem_bass.c -lm
+
 # Gem Blood Overdrive (standalone stereo insert)
 clang --target=wasm32 -O3 -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory -Wl,--initial-memory=131072 -Wl,--max-memory=16777216 -o assets/gemblood.wasm native/gem_blood.c
 
