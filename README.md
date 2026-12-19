@@ -33,6 +33,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ### Song arrangement (Song tab)
 - Arrange patterns in a grid, each pattern gets its own track. (Can be muted/unmuted.)
 - Use the **Hand** button from the bottom dock to move around the layout.
+- Optional Song mousepad to move, can be repositioned with its handle in the corner, resets to the default position when switching between portrait/landscape.
 > The layout may change in future releases.
 
 ### Mixing (Mix tab)
