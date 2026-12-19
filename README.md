@@ -35,7 +35,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ### Mixing (Mix tab)
 - Adjust track volumes in a mixer inspired by real-world mixing desks, adjusted to your fingers.
 - View live audio feedback beside track volume.
-- Use built-in mixing/mastering effects.
+- Use built-in mixing/mastering effects, including a tempo-synced stereo delay on every insert track (not Master).
 > The layout is planned to be changed in future releases.
 
 ### Samples and plugins (Browser tab)
@@ -53,7 +53,6 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Supports decimal BPM values.
 - Replace **Hand** button on Song tab with a mousepad-like square.
 - Offers using ANGLE as the main OpenGL driver. (App restart required.)
-- Optional **Vintage Theme (1987)** skin, styled as a restrained late-1980s digital music workstation with a warm-gray front panel, phosphor work area, square hardware keys, and period-style plugin panels. The original interface returns when the theme is switched off and the app is restarted.
 > **WARNING**: USING ANGLE IS ***EXPERIMENTAL*** TERRITORY, LIKE WALKING ON THIN ICE, IT MAY AFFECT HOW THE APP BEHAVES, IT MAY PERFORM WELL ON SOME DEVICES BUT MOST DON'T ENDORSE IT WELL.
 
 ### Credits (a tab)
@@ -62,6 +61,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ## Included plugins
 
 ### Mixing and mastering
+- **Fruity Delay 2-style Delay** — C++ stereo delay with tempo-based timing, stereo offset, normal/inverted/ping-pong feedback, feedback low-pass filtering, input pan/volume, and dry level.
 - **GemVerb** — Smart reverb.
 - **GEM60CHORUS** — Remade JUNO 60 CHORUS, based on documentation, no reverse engineering required.
 - **Gem Blood Overdrive** — Real-time audio distortion.
