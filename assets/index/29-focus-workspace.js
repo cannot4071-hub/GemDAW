@@ -1,7 +1,0 @@
-/* RC73 focus workspace: hide only chrome, never remove access to the editor or project. */
-(()=>{
- const style=document.createElement('style');style.textContent=`html.gux-focus-mode #tabs,html.gux-focus-mode #topw{display:none!important}html.gux-focus-mode #viz{display:none!important}html.gux-focus-mode #botw{max-height:0!important;overflow:hidden!important}html.gux-focus-mode #view{padding-top:4px}html.gux-focus-mode #ed{z-index:100!important}`;document.head.append(style);let on=false;
- function toggle(v){on=v==null?!on:!!v;document.documentElement.classList.toggle('gux-focus-mode',on);const b=document.getElementById('gux-focus-exit');if(on&&!b){const x=GemUX.btn('Exit focus',()=>toggle(false));x.id='gux-focus-exit';x.style.cssText='position:fixed;top:6px;right:6px;z-index:105';document.body.append(x)}else if(!on&&b)b.remove();GemUX.toast(on?'Focus workspace enabled.':'Full workspace restored.','good')}
- function open(){const p=GemUX.panel('Workspace layout','Focus mode hides application chrome while keeping the current editor and open plugin panels available.');p.body.append(GemUX.btn(on?'Restore full workspace':'Enter focus mode',()=>{p.close();toggle(!on)},{primary:true}),GemUX.text('p','Use Escape to close this panel. Enter focus mode again from the command palette if you need to restore the full interface.','gux-muted'))}
- window.GemFocusWorkspace={open,toggle,get active(){return on}};const b=GemUX.btn('Focus',open,{title:'Reduce interface chrome'});b.dataset.rc73='1';$('tabs').append(b);
-})();
