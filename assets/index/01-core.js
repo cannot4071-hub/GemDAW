@@ -36,7 +36,7 @@ function strip(g,i){if(g.s[i])return g.s[i];const x=g.x,f=x.createBiquadFilter()
 f.connect(v);
 v.connect(p);p.connect(g.out);p.connect(r);if(wantAn())p.connect(a);return set(g,i,g.s[i]={f,v,p,r,a})}
 // C plugins: GEM60CHORUS, Gemmie Compressor, Gem Quantisizer, GemVerb (native/gem.c) and GEMMIE DX10 (native/gem_dx10.c)
-const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm',delay2:'fruitydelay2.wasm'},GEMW={};let GQ=null;
+const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm'},GEMW={};let GQ=null;
 async function gemLoad(x){await x.audioWorklet.addModule('gem.js');for(const k in GEMF)if(!GEMW[k]){const r=await fetch(GEMF[k]);GEMW[k]=await r.arrayBuffer();try{GEMM[k]=await WebAssembly.compile(GEMW[k])}catch(e){}}x.wg=1}
 const GEMM={};let gemBad=0;
 const gemNode=(x,u,m,notes)=>{const base={unit:u,wasm:GEMW[u],msg:Object.assign({jump:1},m||{})};if(notes&&notes.length)base.notes=notes;const opt={outputChannelCount:[2],processorOptions:base};if(u==='dx10')opt.numberOfInputs=0;const mk=o=>new AudioWorkletNode(x,'gem-fx',Object.assign({},opt,{processorOptions:Object.assign({},base,o)}));if(GEMM[u]&&!gemBad){try{return mk({mod:GEMM[u]})}catch(e){gemBad=1}}return mk({})},gemSend=(n,m)=>n.port.postMessage(m);
@@ -66,11 +66,11 @@ async function gqInit(){try{const b=await(await fetch(GEMF.eq)).arrayBuffer(),e=
 function eqResp(c,fr,out){if(!GQ){out.fill(0);return}const e=GQ.e;e.init(ac?ac.sampleRate:48000);eqMsg(c).set.forEach(([i,v])=>e.set(i,v));e.apply();
  for(let s=0;s<fr.length;s+=512){const n=Math.min(512,fr.length-s);GQ.L.set(fr.subarray(s,s+n));e.resp(n);out.set(GQ.R.subarray(0,n),s)}}
 // Insert chain per channel: Gem Quantisizer (if EQ used) -> GEM60CHORUS (if used) -> Gemmie Compressor (if on) -> fader. Rewired only when that set changes.
-function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c),bo=w&&bloodOn(c),d2=w&&delay2On(c);
-if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));if(bo&&!s.b)s.b=gemNode(g.x,'blood',bloodMsg(bloodOf(c)));if(d2&&!s.d2)s.d2=gemNode(g.x,'delay2',delay2Msg(c.delay2,P.bpm));
-if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));if(bo)gemSend(s.b,bloodMsg(bloodOf(c)));if(d2)gemSend(s.d2,delay2Msg(c.delay2,P.bpm));
-const key=(qo?1:0)+(s.c?2:0)+(bo?4:0)+(ko?8:0)+(d2?16:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
-const ch=[s.f,qo&&s.q,s.c,bo&&s.b,d2&&s.d2,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.b,s.d2,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v)}
+function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c),bo=w&&bloodOn(c);
+if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));if(bo&&!s.b)s.b=gemNode(g.x,'blood',bloodMsg(bloodOf(c)));
+if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));if(bo)gemSend(s.b,bloodMsg(bloodOf(c)));
+const key=(qo?1:0)+(s.c?2:0)+(bo?4:0)+(ko?8:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
+const ch=[s.f,qo&&s.q,s.c,bo&&s.b,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.b,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v)}
 function set(g,i,s){const c=P.ch[i],any=P.ch.some(c=>c.solo);
 if(g.x.wg&&((c.fx&&c.fx.on)||s.c)){if(!s.c)s.c=gemNode(g.x,'chorus',fxMsg(c.fx));else gemSend(s.c,fxMsg(c.fx))}
 route(g,s,c);
