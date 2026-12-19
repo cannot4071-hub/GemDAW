@@ -14,6 +14,9 @@ clang --target=wasm32 -O3 -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export-
 # GemDelay (standalone stereo insert)
 clang --target=wasm32 -O3 -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory -o assets/gemdelay.wasm native/gem_delay.c
 
+# Gem Beat (beat-synced stereo time/volume insert)
+clang --target=wasm32 -O3 -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export-memory -Wl,--initial-memory=8388608 -Wl,--max-memory=16777216 -Wl,-z,stack-size=65536 -o assets/gembeat.wasm native/gem_beat.c
+
 # Sample DSP: WSOLA time-stretch, cubic resampling, and onset-based tempo detection
 clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -nostartfiles -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,-z,stack-size=131072 -o assets/sample_dsp.wasm native/sample_dsp.c -lm
 
