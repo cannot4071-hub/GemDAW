@@ -73,19 +73,6 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Supports decimal BPM values. (Most DAWs don't.)
 - Supports keyboards connected thru OTG connections.
 
-## Workflow improvements
-
-- Use Project Hub to name sessions, set the tempo and arrangement length, and add notes.
-- Save recovery snapshots. They can include audio when browser storage allows. IndexedDB remains the main save method.
-- Create named checkpoints and mixer scenes to make revisions safer and recall mixes.
-- Group separate recording passes into sets. Preview different takes and choose an active lane without replacing earlier recordings.
-- Use Track Manager to create, duplicate, group, and reorder tracks while keeping MIDI channel assignments.
-- Add arrangement markers, search commands in the command palette, and find tools in one Tools panel. View keyboard shortcuts and helpful workflow notes.
-- Humanize MIDI, quantize notes by strength, clean up legato, and correct notes to a scale.
-- Use native C/WASM tools to analyze peak, RMS, true peak, and stereo correlation, and trim silence without changing the original audio.
-- Analyze media, use effect presets and export profiles, check project health, adjust accessibility options, and work in Focus mode.
-- Search the browser, save favorite samples, and revisit recently previewed items.
-
 ## Included plugins
 
 ### Mixing and mastering
