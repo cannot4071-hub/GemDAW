@@ -107,6 +107,15 @@ jobs:
             -Wl,-z,stack-size=65536 \
             -o assets/gemdx10.wasm native/gem_dx10.c -lm
 
+          # GemBass (standalone monophonic instrument)
+          "$cc" --target=wasm32-wasip1 --sysroot="$sysroot" \
+            -O3 -fno-math-errno -std=c99 -Wall \
+            -nostartfiles \
+            -Wl,--no-entry \
+            -Wl,--strip-all \
+            -Wl,-z,stack-size=65536 \
+            -o assets/gembass.wasm native/gem_bass.c -lm
+
           # GEM Blood Overdrive (standalone stereo insert)
           "$cc" --target=wasm32 \
             -O3 -nostdlib \
@@ -154,6 +163,7 @@ jobs:
             assets/gemq.wasm \
             assets/gemverb.wasm \
             assets/gemdx10.wasm \
+            assets/gembass.wasm \
             assets/gemblood.wasm \
             assets/gemdelay.wasm \
             assets/gembeat.wasm \
