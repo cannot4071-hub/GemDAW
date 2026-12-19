@@ -38,16 +38,16 @@ jobs:
           echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-35/android.jar" >> "$GITHUB_ENV"
           echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
 
-      - name: Locate Looproom project directory
+      - name: Locate GemDAW project directory
         shell: bash
         run: |
           set -euo pipefail
           if [[ -f build.sh && -f AndroidManifest.xml ]]; then
             app_dir="."
-          elif [[ -f looproom/build.sh && -f looproom/AndroidManifest.xml ]]; then
-            app_dir="looproom"
+          elif [[ -f GemDAW/build.sh && -f GemDAW/AndroidManifest.xml ]]; then
+            app_dir="GemDAW"
           else
-            echo "Could not find Looproom project directory." >&2
+            echo "Could not find GemDAW project directory." >&2
             exit 1
           fi
 
@@ -155,7 +155,7 @@ jobs:
           javac --release 8 -nowarn \
             -cp "$ANDROID_JAR" \
             -d out/classes \
-            src/app/looproom/Main.java
+            src/app/GemDAW/Main.java
 
           # Package classes for D8
           jar cf out/classes.jar -C out/classes .
@@ -203,7 +203,7 @@ jobs:
           echo "APK_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
           echo "APK_VERSION_NAME=$version_name" >> "$GITHUB_ENV"
 
-      - name: Sign APK with permanent Looproom release key
+      - name: Sign APK with permanent GemDAW release key
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -220,39 +220,39 @@ jobs:
           : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
           : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
 
-          keystore="$RUNNER_TEMP/looproom-release.p12"
+          keystore="$RUNNER_TEMP/GemDAW-release.p12"
 
           # Decode the PKCS12 keystore
           printf '%s' "$ANDROID_KEYSTORE_BASE64" \
             | base64 --decode > "$keystore"
 
           test -s "$keystore"
-          echo "Using the configured permanent Looproom signing key."
+          echo "Using the configured permanent GemDAW signing key."
 
           # Sign APK
-          export LOOPROOM_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
-          export LOOPROOM_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+          export GEMDAW_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          export GEMDAW_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
 
           "$ANDROID_BUILD_TOOLS/apksigner" sign \
             --ks "$keystore" \
             --ks-type PKCS12 \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:LOOPROOM_STORE_PASSWORD \
-            --key-pass env:LOOPROOM_KEY_PASSWORD \
-            --out "$RUNNER_TEMP/Looproom.apk" \
+            --ks-pass env:GEMDAW_STORE_PASSWORD \
+            --key-pass env:GEMDAW_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/GemDAW.apk" \
             out/aligned.apk
 
           # Verify APK signature
           "$ANDROID_BUILD_TOOLS/apksigner" verify \
             --verbose \
-            "$RUNNER_TEMP/Looproom.apk"
+            "$RUNNER_TEMP/GemDAW.apk"
 
           echo "APK signing and verification completed."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Looproom-APK-${{ github.run_number }}
-          path: ${{ runner.temp }}/Looproom.apk
+          name: GemDAW-APK-${{ github.run_number }}
+          path: ${{ runner.temp }}/GemDAW.apk
           if-no-files-found: error
           retention-days: 30
