@@ -32,5 +32,5 @@ addEventListener('keydown',e=>{if(kbTextTarget(e.target))return;
  if(e.code=='Space'||e.key==' '){e.preventDefault();if(!e.repeat)$('play').click()}},true);
 addEventListener('keyup',e=>{if(!kbTextTarget(e.target)&&(e.code=='Space'||e.key==' '))e.preventDefault()},true);
 addEventListener('change',e=>{if(e.target.tagName=='SELECT')e.target.blur()});
-let taps=[];$('tap').onclick=()=>{const n=Date.now();if(taps.length&&n-taps[taps.length-1]>2000)taps=[];taps.push(n);taps=taps.slice(-8);if(taps.length>1){const d=(taps[taps.length-1]-taps[0])/(taps.length-1);P.bpm=Math.max(40,Math.min(240,Math.round(60000/d)));$('bpm').value=P.bpm;dirty=1}};
+let taps=[];$('tap').onclick=()=>{const n=Date.now();if(taps.length&&n-taps[taps.length-1]>2000)taps=[];taps.push(n);taps=taps.slice(-8);if(taps.length>1){const d=(taps[taps.length-1]-taps[0])/(taps.length-1);P.bpm=Math.max(40,Math.min(240,Math.round(60000/d)));$('bpm').value=P.bpm;mix();dirty=1}};
 gqInit();
