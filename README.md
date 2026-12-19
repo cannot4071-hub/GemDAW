@@ -10,7 +10,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Latest release**: 1.0.0.0-rc64
 
-> **Project version**: 1.0.0.0-rc68
+> **Project version**: 1.0.0.0-rc69
 
 ## Features
 
@@ -53,6 +53,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 > Exporting MIDI files is planned.
 
 ### Additional support (Settings tab)
+- OLED mode: true-black surfaces, softer whites and more vivid colours.
 - Supports decimal BPM values.
 - Replace **Hand** button on Song tab with a mousepad-like square.
 - Offers using ANGLE as the main OpenGL driver. (App restart required.)
