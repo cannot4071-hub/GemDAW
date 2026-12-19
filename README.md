@@ -8,7 +8,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Status**: Release candidate. Some features and layouts may change.
 
-> **Latest release**: 1.0.0.0-rc64
+> **Latest release**: 1.0.0.0-rc71
 
 > **Project version**: 1.0.0.0-rc71
 
@@ -20,7 +20,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Crop samples to fit your beat.
 - Automatically trim leading and trailing silence from built-in and imported samples.
 - Use the pattern ruler to set a playback start point or drag a loop range (with Loop enabled).
-> Samples are automatically trimmed when decoded; fully silent files are preserved unchanged.
+> Samples are automatically trimmed, fully silent files are unchanged.
 
 ### Piano roll (Notes tab)
 - Play notes using the on-screen piano keys.
@@ -33,7 +33,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ### Song arrangement (Song tab)
 - Arrange patterns in a grid, each pattern gets its own track. (Can be muted/unmuted.)
 - Use the **Hand** button from the bottom dock to move around the layout.
-- Optional Song mousepad to move, can be repositioned with its handle in the corner, resets to the default position when switching between portrait/landscape.
+- Optional Song mousepad to move (toggle in settings), can be repositioned with its handle in the corner, resets to the default position when switching between portrait/landscape.
 > The layout may change in future releases.
 
 ### Mixing (Mix tab)
@@ -55,15 +55,18 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Import MIDI files.
 > Exporting MIDI files is planned.
 
-### Additional support (Settings tab)
+### Additional settings (Settings tab)
 - OLED mode: pure #000000 surfaces with the normal colours, and lighter grid lines so the piano roll stays readable.
-- Supports decimal BPM values.
 - Replace **Hand** button on Song tab with a mousepad-like square.
 - Offers using ANGLE as the main OpenGL driver. (App restart required.)
 > **WARNING**: USING ANGLE IS ***EXPERIMENTAL*** TERRITORY, LIKE WALKING ON THIN ICE, IT MAY AFFECT HOW THE APP BEHAVES, IT MAY PERFORM WELL ON SOME DEVICES BUT MOST DON'T ENDORSE IT WELL.
 
 ### Credits (a tab)
 - Click it for funnies.
+
+### Extra support
+- Supports decimal BPM values. (Most DAWs don't.)
+- Supports keyboards connected thru OTG connections.
 
 ## Included plugins
 
