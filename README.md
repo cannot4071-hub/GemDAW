@@ -1,8 +1,8 @@
-# Looproom
+# GemDAW
 
 A free DAW-like application for Android.
 
-Looproom is an Android DAW-like app for creating beats, arranging patterns, and creating sounds with built-in instruments and effects.
+GemDAW is an Android DAW-like app for creating beats, arranging patterns, and creating sounds with built-in instruments and effects.
 
 > **Status**: Release candidate. Some features and layouts may change.
 
@@ -42,7 +42,7 @@ Looproom is an Android DAW-like app for creating beats, arranging patterns, and 
 > We can't use Windows/Linux/macOS plugins, make an issue on which plugin you want cloned.
 
 ### Projects and MIDI (File tab)
-- Import and export Looproom projects from the **File** menu.
+- Import and export GemDAW projects from the **File** menu.
 - Export songs/patterns as .mp3, .wav, .m4a, .flac and .ogg
 - Import MIDI files.
 > Exporting MIDI files is planned.
@@ -74,10 +74,10 @@ Looproom is an Android DAW-like app for creating beats, arranging patterns, and 
 
 ## Installation
 
-Download the latest APK from the [Releases](https://github.com/cannot4071-hub/looproom/releases) page and install it on your Android device.
-> Looproom is still in release candidacy, a pre-alpha stage, please report issues and feature requests.
+Download the latest APK from the [Releases](https://github.com/cannot4071-hub/GemDAW/releases) page and install it on your Android device.
+> GemDAW is still in release candidacy, a pre-alpha stage, please report issues and feature requests.
 
 ---
 
-What does Looproom offer?
+What does GemDAW offer?
 I don’t know either, let’s find out together. Yeah?
