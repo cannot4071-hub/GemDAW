@@ -1,5 +1,5 @@
 const el=(tag,cls,text,fn)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(fn)e.onclick=fn;return e};
-function row(parent,label,color,fn){const r=el('div','row');r.style.setProperty('--c',color);const n=el('button','name',label,fn);r.append(n);parent.append(r);return r}
+function row(parent,label,color,fn){const r=el('div','row');r.style.setProperty('--c',color);const shield=el('div','row-shield');shield.setAttribute('aria-hidden','true');r.append(shield);const n=el('button','name',label,fn);r.append(n);parent.append(r);return r}
 function cell(r,t,on,fn){const e=el('div','c'+(t%4==0?' b':'')+(on?' f':''));e.dataset.t=t;e.onclick=e=>{e.stopPropagation();snap();fn();render()};r.append(e);return e}
 function bar(v,items){const b=el('div','bar');if(items.some(([t])=>t==='+ New Drum Pattern'||t==='+ New Piano Roll Pattern'))b.dataset.patternTools='1';items.forEach(([t,fn,on])=>{if(!t)return;const x=el('button','',t,fn);if(on)x.className='on';b.append(x)});v.append(b);return b}
 function syncBeatTools(){const b=$('beattools');b.replaceChildren();b.hidden=tab!='Beat';if(tab=='Beat'){[['+ New Drum Pattern',()=>addPat(0,'d')],['Clone pattern',()=>addPat(1)],['Delete pattern',delPat]].forEach(([t,fn])=>{const x=el('button','',t,fn);b.append(x)})}}
