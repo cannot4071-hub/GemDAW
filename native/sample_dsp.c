@@ -210,3 +210,65 @@ EXPORT("detect_bpm") int dsp_detect_bpm(uint32_t in_ptr, int n, int nc,
   free(env); free(on);
   return 1;
 }
+
+
+/* ---- GemTrim: detect and remove leading/trailing digital silence -------------------------------
+ * Planar PCM input. A frame is considered active when any channel exceeds -60 dBFS after
+ * per-channel DC removal. Small margins preserve the leading transient and natural release.
+ * out_ptr points to two int32 values: [first_frame, end_frame), end exclusive.
+ * Returns 1 when active audio was found; 0 leaves fully-silent/invalid clips unchanged.
+ */
+#define GEMTRIM_THRESHOLD 0.001f
+#define GEMTRIM_PRE_SECONDS 0.0005
+#define GEMTRIM_POST_SECONDS 0.003
+
+EXPORT("trim_bounds") int dsp_trim_bounds(uint32_t in_ptr, int n, int nc,
+                                           float sr, uint32_t out_ptr) {
+  const float *in = ptrf(in_ptr);
+  int32_t *bounds = (int32_t *)(uintptr_t)out_ptr;
+  double dc[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  int first = n, last = -1, ch, i, pre, post;
+
+  if (!in || !bounds || n < 1 || nc < 1 || nc > 8 ||
+      !isfinite(sr) || sr < 1000.0f || sr > 768000.0f) return 0;
+
+  for (ch = 0; ch < nc; ++ch) {
+    const float *channel = in + (size_t)ch * (size_t)n;
+    double sum = 0.0;
+    int count = 0;
+    for (i = 0; i < n; ++i) {
+      if (isfinite(channel[i])) {
+        sum += (double)channel[i];
+        ++count;
+      }
+    }
+    dc[ch] = count ? sum / (double)count : 0.0;
+  }
+
+  for (i = 0; i < n; ++i) {
+    int active = 0;
+    for (ch = 0; ch < nc; ++ch) {
+      const float sample = in[(size_t)ch * (size_t)n + (size_t)i];
+      if (isfinite(sample) && fabsf((float)((double)sample - dc[ch])) > GEMTRIM_THRESHOLD) {
+        active = 1;
+        break;
+      }
+    }
+    if (active) {
+      if (first == n) first = i;
+      last = i;
+    }
+  }
+
+  /* Fully silent clips are deliberately preserved rather than becoming zero-length buffers. */
+  if (last < first) return 0;
+
+  pre = (int)(sr * GEMTRIM_PRE_SECONDS);
+  post = (int)(sr * GEMTRIM_POST_SECONDS);
+  first = first > pre ? first - pre : 0;
+  last = (last + 1 > n - post) ? n : last + 1 + post;
+
+  bounds[0] = (int32_t)first;
+  bounds[1] = (int32_t)last;
+  return 1;
+}
