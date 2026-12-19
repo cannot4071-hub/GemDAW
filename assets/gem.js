@@ -13,7 +13,7 @@ class GemFx extends AudioWorkletProcessor{
     if(this.u==='dx10')return;
     // silence limit before a reverb/chorus stops running: reverb tail (decay + pre-delay) or chorus delay line
     if(this.u==='verb'&&d.set){let t=1.6,p=0;for(const[i,v]of d.set){if(i===0)t=v;if(i===2)p=v}this.tail=(t*1.3+p+.5)*sampleRate}
-    else if(this.u==='chorus')this.tail=.5*sampleRate;this.idle=0}
+    else if(this.u==='chorus')this.tail=.5*sampleRate;else if(this.u==='delay2')this.tail=8*sampleRate;this.idle=0}
   process(ins,outs){if(this.dead)return false;const o=outs[0];if(!o||!o.length)return true;const n=o[0].length;
     if(this.u==='dx10'){
       if(!this.ok){for(let c=0;c<o.length;c++)o[c].fill(0);return true}
