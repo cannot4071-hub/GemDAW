@@ -149,7 +149,7 @@ function render0(){
   const want=tab=='Beat'?'d':tab=='Notes'?'k':null;if(want){if(pk(pat)==want)lastPat[want]=pat;else{const lp=lastPat[want],f=(lp!=null&&P.pats[lp]&&pk(lp)==want)?lp:P.pats.findIndex((_,i)=>pk(i)==want);if(f>=0)pat=f}}
   $('pat').replaceChildren(...P.pats.map((_,i)=>want&&pk(i)!=want?null:new Option((want?'':(pk(i)=='k'?'\u{1F3B9} ':'\u{1F941} '))+pname(i),i)).filter(Boolean));$('pat').value=pat;$('plen').value=+(steps()/4).toFixed(2);$('plen').max=pk(pat)=='k'?16384:128;
   $('loop').className=loopOn?'on':'';$('met').className=met?'on':'';$('count').className=countIn?'on':'';
-  [...$('tabs').children].forEach(b=>b.className=b.textContent==tab?'on':'');syncBeatTools();
+  [...$('tabs').children].forEach(b=>{if(b.dataset.rc73){b.classList.remove('on');return}b.className=b.textContent==tab?'on':''});syncBeatTools();
   if(tab=='Beat'){
     if(pk(pat)!='d'){v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
     patternRangeBar(v);
@@ -210,5 +210,5 @@ function render0(){
     v.append(el('p','','All samples ship in the app. Nothing is downloaded. Synths open on Notes; samples on Beat.'))}
   if(tab=='File'){
     bar(v,[['Save project',()=>save('song.GemDAW',new Blob([JSON.stringify(P)]))],['Open project',()=>pick('*/*',async f=>{try{const q=JSON.parse(await f.text());if(!q.ch||!q.pats)throw 0;stop();snap();P=upgrade(q);prScroll.y=null;await decode();render()}catch(e){alert('That file is not a GemDAW project.')}})],['Export…',exportDlg],['New project',()=>{if(confirm('Wipe the current project?')){stop();snap();P=fresh();prScroll.y=null;render()}}]]);
-    v.append(el('p','','GemDAW 1.0.0.0-rc72. Offline only. Autosaves on this device (IndexedDB). No cloud, no AI, no network. Export renders the Song arrangement to WAV, FLAC, MP3, M4A or OGG.'));v.append(el('p','','Audio engine: '+LATN[lat]+(ac?' · output latency about '+Math.round(((ac.baseLatency||0)+(ac.outputLatency||0))*1000)+' ms':'')+' · render cache: '+CA.size+' entries (memory only, never saved).'));[...v.children].forEach(k=>k.dataset.keep=1)}
+    v.append(el('p','','GemDAW 1.0.0.0-rc73. Offline only. Autosaves on this device (IndexedDB). No cloud, no AI, no network. Export renders the Song arrangement to WAV, FLAC, MP3, M4A or OGG.'));v.append(el('p','','Audio engine: '+LATN[lat]+(ac?' · output latency about '+Math.round(((ac.baseLatency||0)+(ac.outputLatency||0))*1000)+' ms':'')+' · render cache: '+CA.size+' entries (memory only, never saved).'));[...v.children].forEach(k=>k.dataset.keep=1)}
 }
