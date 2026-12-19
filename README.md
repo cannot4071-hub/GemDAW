@@ -75,11 +75,6 @@ Looproom is an Android DAW-like app for creating beats, arranging patterns, and 
 Download the latest APK from the [Releases](https://github.com/cannot4071-hub/looproom/releases) page and install it on your Android device.
 > Looproom is still in release candidacy, a pre-alpha stage, please report issues and feature requests.
 
-
-## Feedback
-
-Looproom is still evolving. Try it out, explore what it can do, and share feedback or report issues through the repository’s issue tracker.
-
 ---
 
 What does Looproom offer?
