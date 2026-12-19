@@ -37,8 +37,8 @@ return{x,out,lim,n,s:[],m,an}}
 function strip(g,i){if(g.s[i])return g.s[i];const x=g.x,f=x.createBiquadFilter(),v=x.createGain(),p=x.createStereoPanner(),r=x.createGain(),ri=x.createGain(),a=x.createAnalyser();a.fftSize=2048;a.smoothingTimeConstant=.8;
 f.connect(ri);ri.connect(v);ri.connect(r);
 v.connect(p);p.connect(g.out);if(wantAn())p.connect(a);return set(g,i,g.s[i]={f,v,p,r,a,ri,nx:v})}
-// C plugins: GEM60CHORUS, Gemmie Compressor, Gem Quantisizer, GemVerb (native/gem.c), GEMMIE DX10 (native/gem_dx10.c), Gem Blood Overdrive (native/gem_blood.c) and GemDelay (native/gem_delay.c)
-const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm',delay:'gemdelay.wasm'},GEMW={};let GQ=null;
+// C plugins include the shared effects, instruments, GemDelay and Gem Beat.
+const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm',delay:'gemdelay.wasm',beat:'gembeat.wasm'},GEMW={};let GQ=null;
 async function gemLoad(x){await x.audioWorklet.addModule('gem.js');for(const k in GEMF)if(!GEMW[k]){const r=await fetch(GEMF[k]);GEMW[k]=await r.arrayBuffer();try{GEMM[k]=await WebAssembly.compile(GEMW[k])}catch(e){}}x.wg=1}
 const GEMM={};let gemBad=0;
 const gemNode=(x,u,m,notes)=>{const base={unit:u,wasm:GEMW[u],msg:Object.assign({jump:1},m||{})};if(notes&&notes.length)base.notes=notes;const opt={outputChannelCount:[2],processorOptions:base};if(u==='dx10')opt.numberOfInputs=0;const mk=o=>new AudioWorkletNode(x,'gem-fx',Object.assign({},opt,{processorOptions:Object.assign({},base,o)}));if(GEMM[u]&&!gemBad){try{return mk({mod:GEMM[u]})}catch(e){gemBad=1}}return mk({})},gemSend=(n,m)=>n.port.postMessage(m);
@@ -75,13 +75,13 @@ async function gqInit(){try{const b=await(await fetch(GEMF.eq)).arrayBuffer(),e=
 // Gem Quantisizer curve for the editor: the same C filters, asked for their response (dB) at the given frequencies
 function eqResp(c,fr,out){if(!GQ){out.fill(0);return}const e=GQ.e;e.init(ac?ac.sampleRate:48000);eqMsg(c).set.forEach(([i,v])=>e.set(i,v));e.apply();
  for(let s=0;s<fr.length;s+=512){const n=Math.min(512,fr.length-s);GQ.L.set(fr.subarray(s,s+n));e.resp(n);out.set(GQ.R.subarray(0,n),s)}}
-// Insert chain per channel: Gem Quantisizer (if EQ used) -> GEM60CHORUS (if used) -> Gem Blood Overdrive (if on) -> GemDelay (if on) -> GemVerb send (if Rv > 0) -> Gemmie Compressor (if on) -> fader. Rewired only when that set changes.
-function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c),bo=w&&bloodOn(c),dl=w&&dlyOn(c);
-if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));if(bo&&!s.b)s.b=gemNode(g.x,'blood',bloodMsg(bloodOf(c)));if(dl&&!s.d)s.d=gemNode(g.x,'delay',dlyMsg(c));
-if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));if(bo)gemSend(s.b,bloodMsg(bloodOf(c)));if(dl)gemSend(s.d,dlyMsg(c));
-const key=(qo?1:0)+(s.c?2:0)+(bo?4:0)+(ko?8:0)+(dl?16:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
-const ch=[s.f,qo&&s.q,s.c,bo&&s.b,dl&&s.d,s.ri,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.b,s.d,s.ri,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v);
-// GemVerb is a send taken from the reverb junction (s.ri) and returns into whatever comes next (compressor or fader)
+// Per-channel insert order: EQ -> chorus -> overdrive -> GemDelay -> Gem Beat -> reverb send -> compressor -> fader.
+function route(g,s,c){const w=g.x.wg,qo=w&&eqOn(c),ko=w&&cpOn(c),bo=w&&bloodOn(c),dl=w&&dlyOn(c),gb=w&&gbOn(c);
+if(qo&&!s.q)s.q=gemNode(g.x,'eq',eqMsg(c));if(ko&&!s.k)s.k=gemNode(g.x,'comp',cpMsg(c.cp));if(bo&&!s.b)s.b=gemNode(g.x,'blood',bloodMsg(bloodOf(c)));if(dl&&!s.d)s.d=gemNode(g.x,'delay',dlyMsg(c));if(gb&&!s.gb)s.gb=gbNew(g,s,c);
+if(qo)gemSend(s.q,eqMsg(c));if(ko)gemSend(s.k,cpMsg(c.cp));if(bo)gemSend(s.b,bloodMsg(bloodOf(c)));if(dl)gemSend(s.d,dlyMsg(c));if(gb)gemSend(s.gb,gbMsg(c,s));
+const key=(qo?1:0)+(s.c?2:0)+(bo?4:0)+(ko?8:0)+(dl?16:0)+(gb?32:0);if(s.rk===key||(s.rk==null&&!key))return s.rk=key;s.rk=key;
+const ch=[s.f,qo&&s.q,s.c,bo&&s.b,dl&&s.d,gb&&s.gb,s.ri,ko&&s.k].filter(Boolean);[s.f,s.q,s.c,s.b,s.d,s.gb,s.ri,s.k].forEach(n=>n&&n.disconnect());for(let k=0;k<ch.length;k++)ch[k].connect(k+1<ch.length?ch[k+1]:s.v);
+// The reverb send taps the signal after Gem Beat and returns before the compressor/fader.
 s.nx=ch[ch.indexOf(s.ri)+1]||s.v;s.ri.connect(s.r);if(s.rv){try{s.rv.disconnect()}catch(e){}s.rv.connect(s.nx)}}
 function set(g,i,s){const c=P.ch[i],any=P.ch.some(c=>c.solo);
 if(g.x.wg&&((c.fx&&c.fx.on)||s.c)){if(!s.c)s.c=gemNode(g.x,'chorus',fxMsg(c.fx));else gemSend(s.c,fxMsg(c.fx))}
@@ -160,9 +160,10 @@ function dxPrecompute(nSteps,isSong){const d=sd(),pre={};
  const play=(p,off,tt)=>{const o=off%steps(p);P.ch.forEach((c,i)=>(P.pats[p][i]||[]).forEach(n=>{if(n[0]==o)add(i,tt,n)}))};
  for(let s=0;s<nSteps;s++){let tt=s*d;if(s%2)tt+=d*P.swing/100;if(!isSong){play(pat,s,tt);continue}P.clips.forEach(c=>{if(s<c.s||s>=c.s+c.l)return;if(typeof isPat=='function'&&isPat(c.t)&&P.pats[+c.t.slice(1)])play(+c.t.slice(1),s-c.s,tt)})}
  return pre}
-function dispose(g){try{g.s.forEach(s=>{if(!s)return;[s.f,s.q,s.c,s.b,s.d,s.k,s.rv,s.dx,s.x7].forEach(n=>{if(n&&n.port)n.port.postMessage({kill:1})});[s.f,s.q,s.c,s.b,s.d,s.k,s.ri,s.v,s.p,s.r,s.a,s.rv,s.dx,s.x7].forEach(n=>{try{n&&n.disconnect()}catch(e){}})});if(g.mc&&g.mc.port)g.mc.port.postMessage({kill:1});[g.out,g.mc,g.lim,g.m,g.an].forEach(n=>{try{n&&n.disconnect()}catch(e){}})}catch(e){}}
+function dispose(g){try{g.s.forEach(s=>{if(!s)return;[s.f,s.q,s.c,s.b,s.d,s.gb,s.k,s.rv,s.dx,s.x7].forEach(n=>{if(n&&n.port)n.port.postMessage({kill:1})});[s.f,s.q,s.c,s.b,s.d,s.gb,s.k,s.ri,s.v,s.p,s.r,s.a,s.rv,s.dx,s.x7].forEach(n=>{try{n&&n.disconnect()}catch(e){}})});if(g.mc&&g.mc.port)g.mc.port.postMessage({kill:1});[g.out,g.mc,g.lim,g.m,g.an].forEach(n=>{try{n&&n.disconnect()}catch(e){}})}catch(e){}}
 function start(){clearInterval(timer);ctx();warm();cacheWarm();G.cp=null;step=(song&&!loopOn)?cue:0;next=ac.currentTime+.12;
   if(countIn&&!rec){const d=sd();for(let i=0;i<4;i++)click(G,next+i*d*4,i==0);next+=d*16}
+  if(typeof gbSyncAll==='function')gbSyncAll();
   timer=setInterval(tick,30);$('play').textContent='Stop';document.querySelectorAll('.nplay').forEach(b=>{b.textContent='Stop';b.classList.add('on')});kick()}
 function stop(){playGen++;clearInterval(timer);timer=0;if(G){const o=G;G=graph(ac);dispose(o);setTimeout(warm,0)}$('play').textContent='Play';document.querySelectorAll('.nplay').forEach(b=>{b.textContent='Play';b.classList.remove('on')});vclr();curLocal=-1;window.prHead&&prHead(-1);$('pos').textContent='001:1:1';if(rec){rec.stop();rec=0}}
 const DATA={};function st(){P.ch.forEach(c=>c.data&&(DATA[c.id]=c.data));return JSON.stringify(P,(k,v)=>k=='data'?undefined:v)}
