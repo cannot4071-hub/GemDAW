@@ -35,7 +35,8 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ### Mixing (Mix tab)
 - Adjust track volumes in a mixer inspired by real-world mixing desks, adjusted to your fingers.
 - View live audio feedback beside track volume.
-- Use built-in mixing/mastering effects, including a tempo-synced stereo delay on every insert track (not Master).
+- Use built-in mixing/mastering effects, including GemDelay, a tempo-synced stereo delay on every insert track (not Master).
+- Insert order per track: EQ → Chorus → Blood Overdrive → GemDelay → Reverb → Compressor → fader.
 > The layout is planned to be changed in future releases.
 
 ### Samples and plugins (Browser tab)
@@ -61,6 +62,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ## Included plugins
 
 ### Mixing and mastering
+- **GemDelay** — Tempo-synced stereo delay with normal, invert and ping-pong feedback.
 - **GemVerb** — Smart reverb.
 - **GEM60CHORUS** — Remade JUNO 60 CHORUS, based on documentation, no reverse engineering required.
 - **Gem Blood Overdrive** — Real-time audio distortion.
