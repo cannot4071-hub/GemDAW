@@ -2,8 +2,10 @@
 
 > **Project history**:
 > This project was originally called Looproom.
-> AI is how this project is made, use it, don't use it, doesn't matter.
-> Has no 'AI Agent' inside.
+
+## Where we stand.
+- AI is how this project is made, use it, don't use it, doesn't matter.
+- Has no 'AI Agent' inside.
 
 A free DAW-like application for Android.
 
@@ -13,7 +15,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Latest release**: 1.0.0.0-rc71
 
-> **Project version**: 1.0.0.0-rc72
+> **Project version**: 1.0.0.0-rc73
 
 ## Features
 
@@ -70,6 +72,19 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ### Extra support
 - Supports decimal BPM values. (Most DAWs don't.)
 - Supports keyboards connected thru OTG connections.
+
+## RC73 workflow improvements
+
+- Project Hub for session naming, tempo, arrangement length and project notes.
+- Recovery snapshots that can include embedded audio when the browser storage budget allows; IndexedDB autosave remains the primary save path.
+- Named project checkpoints and mixer scenes for safer revisions and mix recall.
+- Layered recording sets for grouping separate passes, auditioning takes and choosing an active lane without replacing earlier recordings.
+- Track manager with instrument creation, duplication, grouping and track reordering that preserves MIDI channel assignments.
+- Arrangement markers, a searchable command palette, a consolidated Tools panel, keyboard shortcut guide and contextual workflow notes.
+- MIDI humanization, strength-based quantization, legato cleanup and scale correction.
+- Native C/WASM audio analysis for peak, RMS, true peak, stereo correlation and non-destructive silence trimming.
+- Media analysis, effect presets, export profiles, project health checks, accessibility options and focus workspace.
+- Browser search, sample favourites and recently previewed items.
 
 ## Included plugins
 
