@@ -41,6 +41,14 @@ function anSync(){if(!G)return;const w=wantAn(),c=(s,d)=>{try{w?s.connect(d):s.d
 function sl(box,t,get,min,max,st,f,fn,done){const l=el('label'),n=el('span','',t+' · '+f(get())),i=el('input');i.type='range';i.min=min;i.max=max;i.step=st;i.value=get();i.onpointerdown=snap;
   i.oninput=()=>{fn(+i.value);n.textContent=t+' · '+f(+i.value);dirty=1;if(done)done(0)};i.onchange=()=>{if(done)done(1)};l.append(n,i);box.append(l)}
 const DEQ=[{f:100,g:0,q:.7},{f:400,g:0,q:1},{f:2500,g:0,q:1},{f:8000,g:0,q:.7}],BC=['#ff6b5e','#e9e05a','#4fd1c5','#b48cff'];
+
+const D2DEF={on:false,pan:0,inVol:1,mode:0,feedback:.35,cut:.92,steps:3,ofs:0,dry:1};
+const delay2Of=c=>{if(!c.delay2)c.delay2=Object.assign({},D2DEF);else Object.keys(D2DEF).forEach(k=>{if(c.delay2[k]==null)c.delay2[k]=D2DEF[k]});return c.delay2};
+const delay2On=c=>!!(c&&c.delay2&&c.delay2.on);
+const delay2Msg=(f,bpm)=>{f=f||D2DEF;const steps=Math.max(.25,Math.min(8,+f.steps||3)),seconds=Math.max(.005,Math.min(8,steps*15/Math.max(20,Math.min(300,+bpm||120))));
+ const cutoff=200*Math.pow(100,Math.max(0,Math.min(1,+f.cut||0)));
+ return{set:[[0,seconds],[1,Math.max(0,Math.min(.985,+f.feedback||0))],[2,cutoff],[3,Math.max(-1,Math.min(1,+f.pan||0))],[4,Math.max(0,Math.min(2,+f.inVol||0))],[5,f.mode|0],[6,Math.max(-.08,Math.min(.08,(+f.ofs||0)*.08))],[7,Math.max(0,Math.min(2,+f.dry||0))],[8,1]],apply:1}};
+
 const eqOf=c=>c.eq||(c.eq=DEQ.map(b=>Object.assign({},b))),rvOf=c=>c.rvb||(c.rvb={size:1.6,damp:.5,pre:0,lo:160,hi:7500}),eqOn=c=>!c.eqOff&&(c.eq||[]).some(b=>b.g);
 function prev(i){ctx();const c=P.ch[i];if(drum(c))voiceVel(G,i,ac.currentTime,0,.2,.9);else[0,4,7].forEach(o=>voiceVel(G,i,ac.currentTime,(c.base||60)+o,.9,.8))}
 function rvApply(i,full){mix()}
@@ -54,6 +62,37 @@ function rvEdit(i){ctx();const c=P.ch[i],rb=rvOf(c),box=$('ed'),pc=x=>Math.round
   sl(box,'Low cut',()=>Math.log((rb.lo==null?160:rb.lo)/20)/Math.log(75),0,1,.005,n=>hz(20*Math.pow(75,n)),v=>rb.lo=Math.round(20*Math.pow(75,v)),f=>rvApply(i,f));
   sl(box,'High cut',()=>Math.log((rb.hi==null?7500:rb.hi)/1000)/Math.log(20),0,1,.005,n=>hz(1000*Math.pow(20,n)),v=>rb.hi=Math.round(1000*Math.pow(20,v)),f=>rvApply(i,f))}
   bar(box,[['EQ',()=>eqEdit(i)],['▶ Test',()=>prev(i)],['Done',()=>{box.hidden=true;box.className='ed';render()},true]])}
+
+// Fruity Delay 2-style tempo-synced stereo delay. C++ DSP is hosted by gem-fx.
+function delay2Edit(i){
+ ctx();const c=P.ch[i];if(!c)return;const f=delay2Of(c),box=$('ed');
+ box.className='ed sheet';box.hidden=false;box.innerHTML='';
+ const panel=el('div','delay2-ui'),head=el('div','delay2-head');
+ head.append(el('strong','','FRUITY DELAY 2'),el('em','','2'));panel.append(head);
+ const grid=el('div','delay2-grid');
+ const section=(name)=>{const d=el('div','delay2-section');d.append(el('div','delay2-label',name));grid.append(d);return d};
+ const slider=(parent,label,key,min,max,step,format)=>{
+  const d=el('div','delay2-control'),v=el('small','',format(f[key])),r=el('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=f[key];
+  r.onpointerdown=snap;r.oninput=()=>{f[key]=+r.value;v.textContent=format(f[key]);mix();dirty=1};d.append(r,el('b','',label),v);parent.append(d)
+ };
+ const input=section('INPUT');const inputKnobs=el('div','delay2-knobs');input.append(inputKnobs);
+ slider(inputKnobs,'PAN','pan',-1,1,.01,x=>x<-.01?'L '+Math.round(-x*100)+'%':x>.01?'R '+Math.round(x*100)+'%':'CENTER');
+ slider(inputKnobs,'VOL','inVol',0,2,.01,x=>Math.round(x*100)+'%');
+ const fb=section('FEEDBACK'),modes=el('div','delay2-modes');
+ [['NORMAL',0],['INVERT',1],['P.PONG',2]].forEach(([name,value])=>{const l=el('label'),r=el('input');r.type='radio';r.name='d2mode';r.checked=(f.mode|0)===value;r.onchange=()=>{snap();f.mode=value;mix();dirty=1};l.append(r,document.createTextNode(name));modes.append(l)});
+ const fbKnobs=el('div','delay2-knobs');slider(fbKnobs,'VOL','feedback',0,.985,.005,x=>Math.round(x*100)+'%');slider(fbKnobs,'CUT','cut',0,1,.01,x=>Math.round(200*Math.pow(100,x))+' Hz');fb.append(modes,fbKnobs);
+ const time=section('TIME'),timeKnobs=el('div','delay2-knobs');
+ slider(timeKnobs,'TIME','steps',.25,8,.05,x=>x.toFixed(2)+' steps');
+ slider(timeKnobs,'OFS','ofs',-1,1,.01,x=>x<-.01?'L '+Math.round(-x*80)+' ms':x>.01?'R '+Math.round(x*80)+' ms':'0 ms');time.append(timeKnobs);
+ const dry=section('DRY');const dryKnobs=el('div','delay2-knobs');slider(dryKnobs,'VOL','dry',0,2,.01,x=>Math.round(x*100)+'%');dry.append(dryKnobs);
+ panel.append(grid);
+ const footer=el('div','delay2-footer');
+ const toggle=el('button',f.on?'on':'',f.on?'DELAY ON':'DELAY OFF',()=>{snap();f.on=!f.on;toggle.className=f.on?'on':'';toggle.textContent=f.on?'DELAY ON':'DELAY OFF';mix();dirty=1});
+ const done=el('button','','Done',()=>{box.hidden=true;box.className='ed';render()});
+ footer.append(toggle,done);panel.append(footer);box.append(panel);
+ if(!ac.wg)box.append(el('p','tiny','AudioWorklet is still loading. Start playback after the audio engine is ready.'));
+}
+
 // Live per-channel EQ: draggable bands over a live spectrum + scope of this channel
 function eqEdit(i){ctx();const c=P.ch[i],q=eqOf(c),box=$('ed');let bi=1,dn=-1,fc=0;eqOpen=true;anSync();box.className='ed';box.hidden=false;box.innerHTML='';const xb=el('button','xb','✕ Exit',()=>{eqOpen=false;box.hidden=true;box.className='ed';anSync();render()});box.append(xb,el('h3','','Gem Quantisizer · '+c.name));
   const W=720,H=200,FMIN=20,FMAX=20000,DB=18,cv=el('canvas','eq'),scope=el('canvas','eq'),fx=f=>Math.log(f/FMIN)/Math.log(FMAX/FMIN)*W,xf=x=>FMIN*Math.pow(FMAX/FMIN,x/W),gy=g=>H/2-g/DB*H/2,N=W/2;
