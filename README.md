@@ -10,7 +10,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Latest release**: 1.0.0.0-rc64
 
-> **Project version**: 1.0.0.0-rc67
+> **Project version**: 1.0.0.0-rc68
 
 ## Features
 
@@ -18,12 +18,14 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Every new project gets 11 drums.
 - With alternate variants for some samples.
 - Crop samples to fit your beat.
+- Use the pattern ruler to set a playback start point or drag a loop range (with Loop enabled).
 > Some samples have silence, so you might have to trim them out.
 
 ### Piano roll (Notes tab)
 - Play notes using the on-screen piano keys.
 - Copy, cut, and paste notes.
 - Select, move, and stretch notes.
+- Use the pattern ruler to set a playback start point or drag a loop range (with Loop enabled).
 - Supports external keyboards connected through USB OTG.
 > A keyboard is recommended for playing notes. Not compulsary, the app still works.
 
