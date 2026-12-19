@@ -155,7 +155,7 @@ jobs:
           javac --release 8 -nowarn \
             -cp "$ANDROID_JAR" \
             -d out/classes \
-            src/app/GemDAW/Main.java
+            src/com/mrgemstar/daw/Main.java
 
           # Package classes for D8
           jar cf out/classes.jar -C out/classes .
