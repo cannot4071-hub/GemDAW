@@ -25,7 +25,7 @@ $('play').onclick=async()=>{if(timer){stop();render();return}if(starting)return;
   try{await audPrep();await warmSF()}catch(e){}starting=0;if(gen==playGen&&!timer){start();render()}};$('mode').onclick=()=>{stop();song=!song;render()};
 $('pat').onchange=e=>{pat=+e.target.value;render()};
 $('plen').onchange=e=>{let n=Math.round(+e.target.value);if(!(n>=1))n=1;n=Math.min(pk(pat)=='k'?16384:128,n);snap();P.lens[pat]=n*4;stop();render()};
-['bpm','swing'].forEach(k=>$(k).onchange=e=>{snap();P[k]=Math.max(+e.target.min,Math.min(+e.target.max,+e.target.value||0));render()});
+['bpm','swing'].forEach(k=>$(k).onchange=e=>{snap();P[k]=Math.max(+e.target.min,Math.min(+e.target.max,+e.target.value||0));mix();render()});
 const ld=j=>{P=JSON.parse(j);P.ch.forEach(c=>DATA[c.id]&&(c.data=DATA[c.id]));P=upgrade(P);dirty=1;mix();render()};
 $('undo').onclick=()=>{if(hist.length){fut.push(st());ld(hist.pop())}};$('redo').onclick=()=>{if(fut.length){hist.push(st());ld(fut.pop())}};
 $('met').onclick=()=>{met=!met;$('met').className=met?'on':''};
