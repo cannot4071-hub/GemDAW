@@ -2,6 +2,7 @@
 //   unit 'chorus' = GEM60CHORUS, 'comp' = Gemmie Compressor, 'eq' = Gem Quantisizer, 'verb' = GemVerb
 //   unit 'delay'  = GemDelay (native/gem_delay.c): tempo-synced stereo delay insert
 //   unit 'dx10'   = GEMMIE DX10 (native/gem_dx10.c): eight-voice FM. Notes in, no audio input.
+//   unit 'bass'   = GemBass (native/gem_bass.c): monophonic bass instrument. Notes in, no audio input.
 // Messages: {set:[[index,value],...], apply:1, jump:1, notes:[{t,k:'on'|'off'|'all',n,v}]}
 class GemFx extends AudioWorkletProcessor{
   constructor(o){super();const po=o.processorOptions||{};this.u=po.unit;this.ok=false;this.idle=0;this.tail=0;this.pk=0;this.q=[];this.monitor=false;this.compMakeup=0;this.monFrames=0;this.monPos=0;this.monIn=new Float32Array(128);this.monOut=new Float32Array(128);
@@ -18,13 +19,13 @@ class GemFx extends AudioWorkletProcessor{
       if(d.sync&&e.sync){const bpm=d.sync.bpm>0?d.sync.bpm:120;e.set(10,bpm);e.sync((+d.sync.beat||0)+(currentTime-(+d.sync.t||0))*bpm/60)}
     }
     if(d.apply)e.apply();if(d.jump&&e.jump)e.jump();if(d.notes)this.enq(d.notes);
-    if(this.u==='dx10')return;
+    if(this.u==='dx10'||this.u==='bass')return;
     // silence limit before a reverb/chorus stops running: reverb tail (decay + pre-delay) or chorus delay line
     if(this.u==='verb'&&d.set){let t=1.6,p=0;for(const[i,v]of d.set){if(i===0)t=v;if(i===2)p=v}this.tail=(t*1.3+p+.5)*sampleRate}
     else if(this.u==='delay'&&d.set){let t=.4,f=0;for(const[i,v]of d.set){if(i===5)t=v;if(i===3)f=v}const g=Math.min(.97,f*.97),n=g>.01?Math.min(60,Math.ceil(Math.log(1e-4)/Math.log(g))):1;this.tail=(Math.min(t*(n+1),40)+.5)*sampleRate}
     else if(this.u==='chorus')this.tail=.5*sampleRate;this.idle=0}
   process(ins,outs){if(this.dead)return false;const o=outs[0];if(!o||!o.length)return true;const n=o[0].length;
-    if(this.u==='dx10'){
+    if(this.u==='dx10'||this.u==='bass'){
       if(!this.ok){for(let c=0;c<o.length;c++)o[c].fill(0);return true}
       const t0=currentTime;let i=0;
       while(i<n){
