@@ -10,7 +10,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Latest release**: 1.0.0.0-rc71
 
-> **Project version**: 1.0.0.0-rc71
+> **Project version**: 1.0.0.0-rc72
 
 ## Features
 
