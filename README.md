@@ -53,7 +53,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 > Exporting MIDI files is planned.
 
 ### Additional support (Settings tab)
-- OLED mode: true-black surfaces, softer whites and more vivid colours.
+- OLED mode: pure #000000 surfaces with the normal colours, and lighter grid lines so the piano roll stays readable.
 - Supports decimal BPM values.
 - Replace **Hand** button on Song tab with a mousepad-like square.
 - Offers using ANGLE as the main OpenGL driver. (App restart required.)
