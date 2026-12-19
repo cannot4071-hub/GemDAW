@@ -25,11 +25,22 @@ function bakeClap(){
   [0,.012,.026].forEach(off=>{const o=Math.floor(off*sr);for(let i=0;i<sr*.14;i++){const e=Math.exp(-i/(sr*.045));d[Math.min(n-1,o+i)]+=(Math.random()*2-1)*e*.85}});
   return b;
 }
+async function trimSampleBuffer(c,b){
+  if(!b||!window.SampleDSP||!SampleDSP.trimBuffer)return b;
+  let result;try{result=await SampleDSP.trimBuffer(b,ac)}catch(e){return b}
+  if(result.start>0||result.end<b.duration){
+    if(c.s!=null)c.s=Math.max(0,Math.min(result.buffer.duration,c.s-result.start));
+    if(c.e!=null)c.e=Math.max(0,Math.min(result.buffer.duration,c.e-result.start));
+    if(c.s!=null&&c.e!=null&&c.e<=c.s){delete c.s;delete c.e;}
+    dirty=1;
+  }
+  return result.buffer;
+}
 async function ensureBuf(i){
   ctx();const c=P.ch[i];
   if(bufs[c.id])return bufs[c.id];
-  if(c.data){try{const raw=await(await fetch(c.data)).arrayBuffer();bufs[c.id]=await ac.decodeAudioData(raw.slice(0));return bufs[c.id]}catch(e){}}
-  if(c.type==='sample'&&c.file){const id='kit:'+c.file;if(bufs[id]){c.id=id;return bufs[id]}try{const r=await fetch('samples/'+c.file+'.wav');bufs[id]=await ac.decodeAudioData(await r.arrayBuffer());c.id=id;return bufs[id]}catch(e){}}
+  if(c.data){try{const raw=await(await fetch(c.data)).arrayBuffer();bufs[c.id]=await trimSampleBuffer(c,await ac.decodeAudioData(raw.slice(0)));return bufs[c.id]}catch(e){}}
+  if(c.type==='sample'&&c.file){const id='kit:'+c.file;if(bufs[id]){c.id=id;return bufs[id]}try{const r=await fetch('samples/'+c.file+'.wav');bufs[id]=await trimSampleBuffer(c,await ac.decodeAudioData(await r.arrayBuffer()));c.id=id;return bufs[id]}catch(e){}}
   if(c.type==='clap'){if(!c.id||c.id.length<3)c.id='clap_'+i+'_'+Date.now().toString(36);bufs[c.id]=bakeClap();c.type='sample';c.file=c.file||'ClapBake';dirty=1;return bufs[c.id]}
   return null;
 }

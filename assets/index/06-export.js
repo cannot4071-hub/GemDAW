@@ -40,4 +40,4 @@ else{await nativeEnc(f,chs,XO.sr,XO.kbps,info);Android.saveFile(name,XF[f].mime)
 info('Done.')}catch(e){info('');alert((e&&e.message)||'Export failed.')}busyX=0};
 bar(box,[['Export',go,true],['Close',close]]);box.append(msg)}
 draw()}
-async function loadKit(){ctx();for(const k of Object.keys(KALL))for(const f of KALL[k]){const id='kit:'+f;if(bufs[id])continue;try{const r=await fetch('samples/'+f+'.wav');bufs[id]=await ac.decodeAudioData(await r.arrayBuffer())}catch(e){}}}
+async function loadKit(){ctx();for(const k of Object.keys(KALL))for(const f of KALL[k]){const id='kit:'+f;if(bufs[id])continue;try{const r=await fetch('samples/'+f+'.wav');bufs[id]=(await SampleDSP.trimBuffer(await ac.decodeAudioData(await r.arrayBuffer()),ac)).buffer}catch(e){}}}

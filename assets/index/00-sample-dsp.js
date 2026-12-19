@@ -20,7 +20,7 @@ const ready=(async()=>{
     }
     const instance=await WebAssembly.instantiate(module,imports);
     E=instance.exports;
-    if(!E.memory||!E.alloc||!E.free||!E.time_stretch||!E.resample||!E.detect_bpm)
+    if(!E.memory||!E.alloc||!E.free||!E.time_stretch||!E.resample||!E.detect_bpm||!E.trim_bounds)
       throw new Error('sample_dsp.wasm is missing required exports.');
     return true;
   }catch(error){loadError=error;throw error;}
@@ -79,5 +79,28 @@ async function detectBPM(chans,sr){
     return{bpm:r[0],bars:r[1]};
   }finally{if(ip)E.free(ip);if(rp)E.free(rp);}
 }
-root.SampleDSP={ready,timeStretch,resample,detectBPM,get loadError(){return loadError;}};
+
+async function trimBuffer(buffer,context){
+  try{await ready}catch(error){return{buffer,start:0,end:buffer.duration}}
+  if(!buffer||!context)throw new Error('A decoded buffer and audio context are required.');
+  const n=buffer.length,nc=buffer.numberOfChannels,sr=buffer.sampleRate;
+  if(!Number.isSafeInteger(n)||n<1||nc<1||nc>8||n*nc>0x1fffffff)return{buffer,start:0,end:buffer.duration};
+  const chans=[];
+  for(let c=0;c<nc;c++)chans.push(buffer.getChannelData(c));
+  const ip=pack(chans,n);
+  let rp=0;
+  try{
+    rp=alloc(8);
+    if(!E.trim_bounds(ip,n,nc,sr,rp))return{buffer,start:0,end:buffer.duration};
+    const bounds=new Int32Array(E.memory.buffer,rp,2);
+    const first=bounds[0],last=bounds[1];
+    if(first<0||last>n||last<=first)return{buffer,start:0,end:buffer.duration};
+    if(first===0&&last===n)return{buffer,start:0,end:buffer.duration};
+    const out=context.createBuffer(nc,last-first,sr);
+    for(let c=0;c<nc;c++)out.copyToChannel(chans[c].subarray(first,last),c);
+    return{buffer:out,start:first/sr,end:last/sr};
+  }finally{E.free(ip);if(rp)E.free(rp);}
+}
+
+root.SampleDSP={ready,timeStretch,resample,detectBPM,trimBuffer,get loadError(){return loadError;}};
 })(typeof window!=='undefined'?window:globalThis);
