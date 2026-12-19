@@ -61,7 +61,6 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 ## Included plugins
 
 ### Mixing and mastering
-- **Fruity Delay 2-style Delay** — C++ stereo delay with tempo-based timing, stereo offset, normal/inverted/ping-pong feedback, feedback low-pass filtering, input pan/volume, and dry level.
 - **GemVerb** — Smart reverb.
 - **GEM60CHORUS** — Remade JUNO 60 CHORUS, based on documentation, no reverse engineering required.
 - **Gem Blood Overdrive** — Real-time audio distortion.
