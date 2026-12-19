@@ -136,6 +136,7 @@ P.clips.forEach(c=>{if(s<c.s||s>=c.s+c.l)return;
   const ch=P.ch.find(q=>q.id==c.t),b=ch&&bufs[ch.id];if(!b||(s-c.s)%16)return;
   const got=abuf(ch,b);if(!got)return;const[b2,u,v]=got,part=(v-u)/ch.bars,n=Math.min(16,c.s+c.l-s),k=((s-c.s)/16)%ch.bars,src=g.x.createBufferSource();
   src.buffer=ch.rv?rev(b2):b2;src.playbackRate.value=part/(d*16);src.connect(strip(g,P.ch.indexOf(ch)).f);src.start(t,(ch.rv?b2.duration-v:u)+part*k,part*n/16)})}
+let patCue=0,patRangeA=0,patRangeB=0,patRangeKey='';
 let playGen=0,starting=0;
 async function warmSF(){let n=0;for(let i=0;i<P.ch.length;i++){const c=P.ch[i];if(c.type!='sf2'||!c.sf)continue;const sf=SFS[c.sf.id];if(!sf)continue;
   const keys=new Set();P.pats.forEach(p=>(p[i]||[]).forEach(x=>keys.add(x[1])));if(!keys.size)continue;
@@ -143,8 +144,9 @@ async function warmSF(){let n=0;for(let i=0;i<P.ch.length;i++){const c=P.ch[i];i
 let lat=0;try{lat=+localStorage.gdlat||0}catch(e){}const LATH=['interactive','balanced','playback'],LATN=['Low latency','Balanced','Safe'];
 function latCycle(){lat=(lat+1)%3;try{localStorage.gdlat=lat}catch(e){}alert('Audio mode: '+LATN[lat]+'. It applies the next time the app starts.');render()}
 function ctx(){if(!ac){ac=new AudioContext({latencyHint:LATH[lat]||'interactive'});GemX.load(ac).catch(e=>{});G=graph(ac);const x=ac;gemLoad(x).then(()=>{mix();warm()}).catch(()=>{})}ac.resume()}
-const total=()=>{if(!song)return steps();if(loopOn){const a=Math.max(0,P.loopA|0),b=Math.max(a+1,P.loopB|0);return(b-a)*16}return P.bars*16};
-const absStep=()=>{if(!song)return step%steps();if(loopOn)return Math.max(0,P.loopA|0)*16+step%total();return step%total()};
+const patRangeActive=()=>patRangeKey===String(pat)&&patRangeB>patRangeA&&patRangeA>=0&&patRangeB<=steps();
+const total=()=>{if(!song){if(loopOn&&patRangeActive())return patRangeB-patRangeA;return Math.max(1,steps()-Math.min(patCue,steps()-1))}if(loopOn){const a=Math.max(0,P.loopA|0),b=Math.max(a+1,P.loopB|0);return(b-a)*16}return P.bars*16};
+const absStep=()=>{if(!song){if(loopOn&&patRangeActive())return patRangeA+step%total();return Math.min(patCue,steps()-1)+step%total()}if(loopOn)return Math.max(0,P.loopA|0)*16+step%total();return step%total()};
 function tick(){const now=ac.currentTime;if(next<now-.08)next=now+.03; // main thread stalled: resync instead of firing every missed step at once
  while(next<now+.3){const abs=absStep();if(met&&abs%4==0)click(G,next,abs%16==0);sched2(G,abs,next,song);const s=abs;setTimeout(()=>mark(s),Math.max(0,(next-ac.currentTime)*1000));next+=sd();step=(step+1)%total();if(!step)G.cp=null;if(rec&&step==0){stop();break}}}
 function mark(s){if(!timer)return;const bar=Math.floor(s/16);$('pos').textContent=String(bar+1).padStart(3,'0')+':'+(((s%16)>>2)+1)+':'+(s%4+1);document.querySelectorAll('.now').forEach(e=>e.classList.remove('now'));

@@ -113,6 +113,36 @@ function pianoRoll(v,c){
  sb.onpointerdown=ev=>{sb.setPointerCapture(ev.pointerId);sb._d=1;sbMove(ev)};sb.onpointermove=ev=>{if(sb._d)sbMove(ev)};sb.onpointerup=sb.onpointercancel=()=>{sb._d=0};
  inn.append(kc,pra);g.append(inn);wrap.append(sb,g);v.append(wrap,hs);
  g.scrollLeft=prScroll.x||0;g.scrollTop=prScroll.y==null?(P.rollY!=null?Math.max(0,P.rollY*RH):Math.max(0,(PHI-((c.base||60)+12*oct+12))*RH-g.clientHeight/2)):prScroll.y;prScroll.x=g.scrollLeft;prScroll.y=g.scrollTop;sync()}
+
+function patternRangeBar(v){
+  const key=String(pat),len=steps(),bars=Math.max(1,Math.ceil(len/16)),bw=76,w=bars*bw,h=34;
+  if(patRangeKey!==key){patRangeKey=key;patCue=0;patRangeA=0;patRangeB=0}
+  patCue=Math.max(0,Math.min(len-1,patCue|0));
+  const wrap=el('div','prw'),cv=el('canvas','pruler'),info=el('span','prinfo');
+  cv.width=w;cv.height=h;cv.style.width=w+'px';cv.style.height=h+'px';
+  wrap.append(cv,info);v.append(wrap);
+  const active=()=>patRangeActive();
+  const draw=()=>{
+    const x=cv.getContext('2d');x.clearRect(0,0,w,h);x.fillStyle='#12171c';x.fillRect(0,0,w,h);
+    if(active()){x.fillStyle='rgba(255,178,56,.28)';x.fillRect(patRangeA/16*bw,0,(patRangeB-patRangeA)/16*bw,h)}
+    for(let b=0;b<=bars;b++){const xx=b*bw;x.fillStyle=b%4?'#344252':'#63778d';x.fillRect(xx,0,1,h);if(b<bars){x.fillStyle='#9aabba';x.font='10px sans-serif';x.fillText('Bar '+(b+1),xx+4,12);for(let q=1;q<4;q++){x.fillStyle='#26323e';x.fillRect(xx+q*bw/4,16,1,10)}}}
+    const cx=(patCue/16)*bw;x.fillStyle='#fff';x.fillRect(cx,0,2,h);
+    x.fillStyle='#fff';x.beginPath();x.moveTo(cx-4,0);x.lineTo(cx+6,0);x.lineTo(cx+1,6);x.fill();
+    info.textContent=active()?'Loop range: bars '+(patRangeA/16+1)+'–'+Math.ceil(patRangeB/16)+' · '+(loopOn?'Loop enabled':'Loop disabled'):'Start: bar '+(Math.floor(patCue/16)+1)+' · '+(loopOn?'Drag to set loop range':'Tap ruler to set start; enable Loop to drag a range');
+  };
+  const at=e=>Math.max(0,Math.min(bars-1,Math.floor((e.clientX-cv.getBoundingClientRect().left)/bw)));
+  let anchor=null;
+  cv.style.touchAction='none';
+  cv.onpointerdown=e=>{
+    cv.setPointerCapture(e.pointerId);const b=at(e);
+    if(loopOn){anchor=b;patRangeA=b*16;patRangeB=Math.min(len,(b+1)*16);patCue=patRangeA}
+    else patCue=Math.min(len-1,b*16);
+    draw();
+  };
+  cv.onpointermove=e=>{if(anchor==null)return;const b=at(e),lo=Math.min(anchor,b),hi=Math.max(anchor,b);patRangeA=lo*16;patRangeB=Math.min(len,(hi+1)*16);patCue=patRangeA;draw()};
+  cv.onpointerup=cv.onpointercancel=()=>{if(anchor!=null&&loopOn){step=0;if(G)G.cp=null}anchor=null;draw()};
+  draw();
+}
 function render0(){
   const v=$('view');$('velc').replaceChildren();v.innerHTML='';v.onclick=v.onpointerdown=v.onpointermove=v.onpointerup=v.onpointercancel=null;v.className='';if(tab=='Song')v.style.setProperty('--bw',bw+'px');else v.style.removeProperty('--bw');$('bpm').value=P.bpm;$('swing').value=P.swing;$('mode').textContent=song?'Song mode':'Pattern mode';
   const want=tab=='Beat'?'d':tab=='Notes'?'k':null;if(want){if(pk(pat)==want)lastPat[want]=pat;else{const lp=lastPat[want],f=(lp!=null&&P.pats[lp]&&pk(lp)==want)?lp:P.pats.findIndex((_,i)=>pk(i)==want);if(f>=0)pat=f}}
@@ -121,6 +151,7 @@ function render0(){
   [...$('tabs').children].forEach(b=>b.className=b.textContent==tab?'on':'');syncBeatTools();
   if(tab=='Beat'){
     if(pk(pat)!='d'){v.append(el('p','','Beat is for Drum Patterns only. Press + New Drum Pattern to make one.'));return}
+    patternRangeBar(v);
     if(!P.ch[sel]||!drum(P.ch[sel]))sel=P.ch.findIndex(drum);
     P.ch.forEach((c,i)=>{if(c.type=='audio'||!drum(c))return;
       const r=row(v,c.name,COL[i%8],()=>{ctx();if(drum(c))voiceVel(G,i,ac.currentTime,0,.2,.9);else{sel=i;tab='Notes';render()}});
@@ -132,6 +163,7 @@ function render0(){
     v.append(el('p','','LED mutes a channel. Gear opens sample/chorus. Bottom graph is velocity for the selected instrument.'))}
   if(tab=='Notes'){v.classList.add('nt');patBar(v);
     if(pk(pat)!='k'){v.append(el('p','','Notes is for Piano Roll Patterns only. Press + New Piano Roll Pattern to make one.'));return}
+    patternRangeBar(v);
     if(!P.ch[sel]||drum(P.ch[sel])||P.ch[sel].type=='audio'){const k=P.ch[P.nsel];sel=(k&&!drum(k)&&k.type!='audio')?P.nsel:P.ch.findIndex(c=>!drum(c)&&c.type!='audio')}if(sel<0){v.append(el('p','','Add a synth from Browser first.'));return}P.nsel=sel;const c=P.ch[sel];
     {const sk=pat+':'+sel;if(sk!=selKey){SEL.clear();selKey=sk}const nx=notes(sel);[...SEL].forEach(n=>{if(!nx.includes(n))SEL.delete(n)})}
     {const b0=v.querySelector('.bar'),ts=el('select');ts.title='Track';P.ch.forEach((o,i)=>{if(!drum(o)&&o.type!='audio')ts.add(new Option(o.name,i))});ts.value=sel;ts.onchange=()=>{sel=+ts.value;render()};b0.prepend(el('button','nplay'+(timer?' on':''),timer?'Stop':'Play',()=>$('play').click()),el('span','tiny','Track'),ts)}
