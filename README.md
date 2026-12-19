@@ -73,18 +73,18 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - Supports decimal BPM values. (Most DAWs don't.)
 - Supports keyboards connected thru OTG connections.
 
-## RC73 workflow improvements
+## Workflow improvements
 
-- Project Hub for session naming, tempo, arrangement length and project notes.
-- Recovery snapshots that can include embedded audio when the browser storage budget allows; IndexedDB autosave remains the primary save path.
-- Named project checkpoints and mixer scenes for safer revisions and mix recall.
-- Layered recording sets for grouping separate passes, auditioning takes and choosing an active lane without replacing earlier recordings.
-- Track manager with instrument creation, duplication, grouping and track reordering that preserves MIDI channel assignments.
-- Arrangement markers, a searchable command palette, a consolidated Tools panel, keyboard shortcut guide and contextual workflow notes.
-- MIDI humanization, strength-based quantization, legato cleanup and scale correction.
-- Native C/WASM audio analysis for peak, RMS, true peak, stereo correlation and non-destructive silence trimming.
-- Media analysis, effect presets, export profiles, project health checks, accessibility options and focus workspace.
-- Browser search, sample favourites and recently previewed items.
+- Use Project Hub to name sessions, set the tempo and arrangement length, and add notes.
+- Save recovery snapshots. They can include audio when browser storage allows. IndexedDB remains the main save method.
+- Create named checkpoints and mixer scenes to make revisions safer and recall mixes.
+- Group separate recording passes into sets. Preview different takes and choose an active lane without replacing earlier recordings.
+- Use Track Manager to create, duplicate, group, and reorder tracks while keeping MIDI channel assignments.
+- Add arrangement markers, search commands in the command palette, and find tools in one Tools panel. View keyboard shortcuts and helpful workflow notes.
+- Humanize MIDI, quantize notes by strength, clean up legato, and correct notes to a scale.
+- Use native C/WASM tools to analyze peak, RMS, true peak, and stereo correlation, and trim silence without changing the original audio.
+- Analyze media, use effect presets and export profiles, check project health, adjust accessibility options, and work in Focus mode.
+- Search the browser, save favorite samples, and revisit recently previewed items.
 
 ## Included plugins
 
