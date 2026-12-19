@@ -357,6 +357,38 @@ html.oled{background:#000}
 :where(html.oled) .prr.cc{border-bottom-color:#9a9a9a}
 :where(html.oled) .prr{border-bottom-color:#4a4a4a}
 :where(html.oled) .pk{border-bottom-color:#777}
+
+/* Gem Beat editor */
+.ed.gbw{display:flex;flex-direction:column;gap:6px}
+.gbh{display:flex;align-items:center;gap:7px;min-height:32px;padding:2px 4px;border-bottom:1px solid #2c3948;color:#cfe0e8}
+:where(html.oled) .gbh{border-bottom-color:#444}
+.gbi{color:#9be23a;font-size:17px}
+.gbn{color:#8b9bab;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gbsp{flex:1;min-width:8px}
+.gbx{font-size:15px;background:#ff6b5e;color:#12171c;font-weight:700}
+.gbm{display:grid;grid-template-columns:minmax(210px,.9fr) minmax(0,1.45fr);gap:8px;align-items:start;min-height:0}
+.gbl,.gbr{min-width:0;display:flex;flex-direction:column;gap:6px}
+.gbp{display:flex;align-items:center;gap:7px;background:#1a2631;border:1px solid #304454;border-radius:5px;padding:5px}
+:where(html.oled) .gbp{background:#000;border-color:#444}
+.gbp.act{border-color:#9be23a}
+.gbp>b{min-width:48px;text-transform:uppercase;color:#9be23a;letter-spacing:.5px}
+.gbkr{display:flex;gap:6px;flex-wrap:wrap;justify-content:space-around}
+.gbk{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:55px;color:#aab9c4}
+.gbd{width:34px;height:34px;border-radius:50%;border:2px solid #44545e;background:radial-gradient(circle at 35% 30%,#465966,#18232b 72%);position:relative;touch-action:none;cursor:ns-resize}
+.gbd i{position:absolute;left:15px;top:3px;width:2px;height:13px;background:#9be23a;transform-origin:1px 14px;border-radius:2px}
+.gbl2{font-size:9px;letter-spacing:.7px}
+.gbv{font-size:10px;color:#9be23a;font-variant-numeric:tabular-nums}
+.gbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;max-height:26vh;overflow:auto;padding:2px;background:#101820;border:1px solid #293946;border-radius:4px}
+:where(html.oled) .gbs{background:#000;border-color:#444}
+.gbs button{min-width:0;white-space:normal;line-height:1.15;font-size:10px;padding:5px 3px;background:#283744;overflow-wrap:anywhere}
+.gbs button.on{background:#9be23a;color:#12200b}
+.gbc{display:block;width:100%;height:auto!important;aspect-ratio:8/5;background:#233b44;border:1px solid #304c58;border-radius:4px;touch-action:none}
+.gbinfo{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 2px;color:#9aabba;font-size:10px}
+.gbinfo>i{font-style:normal;flex:1;min-width:120px;color:#9be23a}
+.gbsel{display:flex;align-items:center;gap:3px;white-space:nowrap}
+.gbsel select{margin:0;padding:4px 3px;font-size:10px;max-width:105px}
+@media(max-width:760px){.gbm{grid-template-columns:1fr}.gbs{grid-template-columns:repeat(4,minmax(0,1fr));max-height:21vh}.gbc{max-height:44vh}.gbinfo{gap:4px}}
+
 </style>
 
 <div id=topw><div id=topd><header>
@@ -382,6 +414,7 @@ BPM<input type=number id=bpm min=40 max=240><button id=tap>Tap</button>Swing<inp
 <script src="index/08-soundfont.js"></script>
 <script src="index/09-storage-input.js"></script>
 <script src="index/10-gemdelay.js"></script>
+<script src="index/11-gembeat.js"></script>
 
 <script src=song.js></script>
 <script src=cache.js></script>

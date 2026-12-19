@@ -10,7 +10,14 @@ class GemFx extends AudioWorkletProcessor{
     this.port.onmessage=m=>this.msg(m.data);if(po.notes)this.enq(po.notes);if(po.msg)this.msg(po.msg)}
   enq(a){if(!a||!a.length)return;for(let i=0;i<a.length;i++)this.q.push(a[i]);this.q.sort((x,y)=>x.t-y.t||((x.k=='off'?0:1)-(y.k=='off'?0:1)))}
   fire(ev){const e=this.e;if(!e||!ev)return;if(ev.k=='on')e.note_on(ev.n|0,+ev.v||0);else if(ev.k=='off')e.note_off(ev.n|0);else if(ev.k=='all')e.all_off()}
-  msg(d){if(d&&d.kill){this.dead=true;return}if(!d)return;if(d.monitor!=null){this.monitor=!!d.monitor;if(!this.monitor)this.monFrames=0}if(!this.ok)return;const e=this.e;if(d.set)for(const[i,v]of d.set){e.set(i,v);if(this.u==='comp'&&i===4)this.compMakeup=v}if(d.apply)e.apply();if(d.jump&&e.jump)e.jump();if(d.notes)this.enq(d.notes);
+  msg(d){if(d&&d.kill){this.dead=true;return}if(!d)return;if(d.monitor!=null){this.monitor=!!d.monitor;if(!this.monitor)this.monFrames=0}if(!this.ok)return;const e=this.e;if(d.set)for(const[i,v]of d.set){e.set(i,v);if(this.u==='comp'&&i===4)this.compMakeup=v}
+    if(this.u==='beat'){
+      if(d.tt&&e.tbl_t){const n=Math.min(1025,d.tt.length);new Float32Array(e.memory.buffer,e.tbl_t(),n).set(d.tt.subarray?d.tt.subarray(0,n):d.tt.slice(0,n))}
+      if(d.tv&&e.tbl_v){const n=Math.min(1025,d.tv.length);new Float32Array(e.memory.buffer,e.tbl_v(),n).set(d.tv.subarray?d.tv.subarray(0,n):d.tv.slice(0,n))}
+      if(d.q&&e.queue)e.queue(d.q[0]?1:0,d.q[1]?1:0);
+      if(d.sync&&e.sync){const bpm=d.sync.bpm>0?d.sync.bpm:120;e.set(10,bpm);e.sync((+d.sync.beat||0)+(currentTime-(+d.sync.t||0))*bpm/60)}
+    }
+    if(d.apply)e.apply();if(d.jump&&e.jump)e.jump();if(d.notes)this.enq(d.notes);
     if(this.u==='dx10')return;
     // silence limit before a reverb/chorus stops running: reverb tail (decay + pre-delay) or chorus delay line
     if(this.u==='verb'&&d.set){let t=1.6,p=0;for(const[i,v]of d.set){if(i===0)t=v;if(i===2)p=v}this.tail=(t*1.3+p+.5)*sampleRate}
