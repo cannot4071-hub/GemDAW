@@ -169,9 +169,9 @@ jobs:
 
           cp out/dex/classes.dex out/classes.dex
 
-          # RC64 version
-          version_code=64
-          version_name="1.0.0.0-rc64"
+          # RC67 version
+          version_code=67
+          version_name="1.0.0.0-rc67"
 
           # Package Android resources and all assets, including freshly-built WASM.
           "$ANDROID_BUILD_TOOLS/aapt" package -f \

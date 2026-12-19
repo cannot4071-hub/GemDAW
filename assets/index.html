@@ -75,6 +75,13 @@ p{margin:8px;color:#8b9bab}
 .gs{position:fixed;inset:0;background:#000a;z-index:30;display:flex;align-items:center;justify-content:center}.gsb{background:#1a222b;border:2px solid #3a4858;border-radius:10px;padding:12px;width:min(92vw,360px);max-height:90vh;overflow:auto}.gsb h3{margin:0 0 6px}.gsr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #2c3948}.gzr{display:flex;align-items:center;gap:6px}.gzr span{min-width:38px;text-align:center}
 .sw{position:relative;width:42px;height:22px;background:#3a4858;border-radius:11px;flex:none}.sw::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#e8edf2;transition:left .15s}.sw.on{background:#ffb238}.sw.on::after{left:22px}
 </style>
+
+<link rel="stylesheet" href="vintage-1987.css">
+
+<script>
+/* Load the saved presentation skin before the app builds its interface. */
+try{if(localStorage.getItem('gdvintage1987')==='1')document.documentElement.classList.add('vintage-1987')}catch(e){}
+</script>
 <div id=topw><div id=topd><header>
 <button id=play>Play</button><span id=pos>001:1:1</span><button id=mode></button>
 BPM<input type=number id=bpm min=40 max=240><button id=tap>Tap</button>Swing<input type=number id=swing min=0 max=60>
