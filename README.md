@@ -1,6 +1,9 @@
 # GemDAW
 
-> **Project history**: This project was originally called Looproom.
+> **Project history**:
+> This project was originally called Looproom.
+> AI is how this project is made, use it, don't use it, doesn't matter.
+> Has no 'AI Agent' inside.
 
 A free DAW-like application for Android.
 
