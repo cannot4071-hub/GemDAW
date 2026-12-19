@@ -1,3 +1,5 @@
+// OLED mode helpers for canvas drawing (CSS handles the rest, see index.html): dark fills become #000, dim grid lines get lighter
+const gdOn=()=>document.documentElement.classList.contains('oled'),gdBg=c=>gdOn()?'#000000':c,gdLn=c=>gdOn()?'#4a4a4a':c;
 
 const $=i=>document.getElementById(i),COL=['#ff6b5e','#ffb238','#e9e05a','#7ad97a','#4fd1c5','#62a8ff','#b48cff','#ff7ec0'];
 const mk=(name,type,o)=>Object.assign({name,type,vol:.8,gain:1,pan:0,panAmt:100,cut:1,rev:0,mute:false,solo:false},o);

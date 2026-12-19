@@ -5,7 +5,7 @@ let gz=1;try{gz=parseFloat(localStorage.gdzoom)||1}catch(e){}
 function gdZoom(z){gz=Math.max(.6,Math.min(1.8,Math.round(z*20)/20));try{localStorage.gdzoom=gz}catch(e){}const m=document.querySelector('meta[name=viewport]'),w=Math.round((screen.width||innerWidth)/gz);
   m.content=gz==1?'width=device-width,initial-scale=1,user-scalable=no':'width='+w+',initial-scale='+gz+',minimum-scale='+gz+',maximum-scale='+gz+',user-scalable=no'}
 gdZoom(gz);
-// OLED mode: whites turn gray, dark and gray surfaces go to pure black, colours get more vivid (CSS filter on <html>, see index.html)
+// OLED mode: dark and gray surfaces go to pure black, colours stay normal (CSS overrides in index.html under html.oled)
 let oled=false;try{oled=localStorage.gdoled==='1'}catch(e){}
 function gdOled(on){oled=!!on;try{localStorage.gdoled=oled?'1':'0'}catch(e){}document.documentElement.classList.toggle('oled',oled)}
 gdOled(oled);
@@ -18,9 +18,9 @@ function openSettings(){if($('gset'))return;let info={on:false,perm:false,pkg:''
     else if(res=='noperm')msg.textContent='Android only lets this app change the graphics driver after a one-time permission. On a computer with USB debugging, run: adb shell pm grant '+info.pkg+' android.permission.WRITE_SECURE_SETTINGS  then try again.';
     else msg.textContent='This device did not accept the change.'};
   const latb=el('button','',LATN[lat],()=>{lat=(lat+1)%3;try{localStorage.gdlat=lat}catch(e){}latb.textContent=LATN[lat];msg.textContent='Audio mode: '+LATN[lat]+'. It applies the next time the app starts.'});const zl=el('span','','');const zs=()=>zl.textContent=Math.round(gz*100)+'%';zs();
-  const swo=el('div','sw'+(oled?' on':''));swo.onclick=()=>{gdOled(!oled);swo.classList.toggle('on',oled)};
+  const swo=el('div','sw'+(oled?' on':''));swo.onclick=()=>{gdOled(!oled);swo.classList.toggle('on',oled);render()};
   const swp=el('div','sw'+(padOn?' on':''));swp.onclick=()=>{padOn=!padOn;try{localStorage.lrpad=padOn?'1':'0'}catch(e){}swp.classList.toggle('on',padOn);render()};const swi=el('div','sw'+(padInvert?' on':''));swi.onclick=()=>{padInvert=!padInvert;try{localStorage.lrpadinvert=padInvert?'1':'0'}catch(e){}swi.classList.toggle('on',padInvert)};
-  b.append(el('h3','','Settings'),row('ANGLE rendering (restart needed)',sw),msg,row('Song: mousepad instead of Hand button',swp),row('Song: invert mousepad movement',swi),row('Audio engine',latb),row('OLED mode (true black, vivid colours)',swo),
+  b.append(el('h3','','Settings'),row('ANGLE rendering (restart needed)',sw),msg,row('Song: mousepad instead of Hand button',swp),row('Song: invert mousepad movement',swi),row('Audio engine',latb),row('OLED mode (true black surfaces)',swo),
     row('Interface zoom',el('span','gzr',''),),el('p','tiny','Renderer in use: '+gdRenderer()));
   const zr=b.querySelector('.gzr');zr.append(el('button','','−',()=>{gdZoom(gz-.1);zs()}),zl,el('button','','+',()=>{gdZoom(gz+.1);zs()}),el('button','','Reset',()=>{gdZoom(1);zs()}));
   b.append(el('button','','Close',close));m.append(b);m.onclick=e=>{if(e.target===m)close()};document.body.append(m)}

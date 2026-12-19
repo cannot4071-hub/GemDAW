@@ -124,9 +124,9 @@ function patternRangeBar(v){
   wrap.append(cv,info);v.append(wrap);
   const active=()=>patRangeActive();
   const draw=()=>{
-    const x=cv.getContext('2d');x.clearRect(0,0,w,h);x.fillStyle='#12171c';x.fillRect(0,0,w,h);
+    const x=cv.getContext('2d');x.clearRect(0,0,w,h);x.fillStyle=gdBg('#12171c');x.fillRect(0,0,w,h);
     if(active()){x.fillStyle='rgba(255,178,56,.28)';x.fillRect(patRangeA/16*bw,0,(patRangeB-patRangeA)/16*bw,h)}
-    for(let b=0;b<=bars;b++){const xx=b*bw;x.fillStyle=b%4?'#344252':'#63778d';x.fillRect(xx,0,1,h);if(b<bars){x.fillStyle='#9aabba';x.font='10px sans-serif';x.fillText('Bar '+(b+1),xx+4,12);for(let q=1;q<4;q++){x.fillStyle='#26323e';x.fillRect(xx+q*bw/4,16,1,10)}}}
+    for(let b=0;b<=bars;b++){const xx=b*bw;x.fillStyle=b%4?gdLn('#344252'):'#63778d';x.fillRect(xx,0,1,h);if(b<bars){x.fillStyle='#9aabba';x.font='10px sans-serif';x.fillText('Bar '+(b+1),xx+4,12);for(let q=1;q<4;q++){x.fillStyle='#26323e';x.fillRect(xx+q*bw/4,16,1,10)}}}
     const cx=(patCue/16)*bw;x.fillStyle='#fff';x.fillRect(cx,0,2,h);
     x.fillStyle='#fff';x.beginPath();x.moveTo(cx-4,0);x.lineTo(cx+6,0);x.lineTo(cx+1,6);x.fill();
     info.textContent=active()?'Loop range: bars '+(patRangeA/16+1)+'–'+Math.ceil(patRangeB/16)+' · '+(loopOn?'Loop enabled':'Loop disabled'):'Start: bar '+(Math.floor(patCue/16)+1)+' · '+(loopOn?'Drag to set loop range':'Tap ruler to set start; enable Loop to drag a range');

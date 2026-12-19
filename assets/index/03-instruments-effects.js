@@ -51,8 +51,8 @@ sv.ondblclick=()=>{snap();f[k]=spec.length>4?spec[4]:CPD[k];draw();done()};txt.a
 let cpMonNode=null,cpMonRaf=0;
 function cpMonitorStop(){if(cpMonRaf){cancelAnimationFrame(cpMonRaf);cpMonRaf=0}if(cpMonNode){try{cpMonNode.port.postMessage({monitor:0});cpMonNode.port.onmessage=null}catch(e){}cpMonNode=null}}
 function cpScopeDraw(cv,d){const c=cv.getContext('2d'),W=cv.width,H=cv.height,top=22,bottom=145,gh=39,base=H-12;
- c.clearRect(0,0,W,H);c.fillStyle='#0e1318';c.fillRect(0,0,W,H);
- c.strokeStyle='#263440';c.lineWidth=1;
+ c.clearRect(0,0,W,H);c.fillStyle=gdBg('#0e1318');c.fillRect(0,0,W,H);
+ c.strokeStyle=gdLn('#263440');c.lineWidth=1;
  for(let j=0;j<=4;j++){const y=top+(bottom-top)*j/4;c.beginPath();c.moveTo(0,y+.5);c.lineTo(W,y+.5);c.stroke()}
  for(let j=0;j<=12;j++){const x=j*W/12;c.beginPath();c.moveTo(x+.5,top);c.lineTo(x+.5,H-5);c.stroke()}
  c.fillStyle='#8193a2';c.font='11px system-ui';c.fillText('0 dB',6,top-6);c.fillText('−30 dB',6,(top+bottom)/2);c.fillText('−60 dB',6,bottom+12);c.fillText('GAIN REDUCTION',6,H-3);
@@ -61,7 +61,7 @@ function cpScopeDraw(cv,d){const c=cv.getContext('2d'),W=cv.width,H=cv.height,to
  const yy=v=>{const db=20*Math.log10(Math.max(1e-4,Math.min(1,v||0)));return bottom-(Math.max(-60,Math.min(0,db))+60)/60*(bottom-top)};
  if(out){c.beginPath();for(let i=0;i<out.length;i++){const x=i/(out.length-1)*W,y=yy(out[i]);if(!i)c.moveTo(x,y);else c.lineTo(x,y)}c.lineTo(W,bottom);c.lineTo(0,bottom);c.closePath();c.fillStyle='rgba(86,201,192,.20)';c.fill();c.beginPath();for(let i=0;i<out.length;i++){const x=i/(out.length-1)*W,y=yy(out[i]);if(!i)c.moveTo(x,y);else c.lineTo(x,y)}c.strokeStyle='#56c9c0';c.lineWidth=2;c.stroke()}
  if(inp){c.beginPath();for(let i=0;i<inp.length;i++){const x=i/(inp.length-1)*W,y=yy(inp[i]);if(!i)c.moveTo(x,y);else c.lineTo(x,y)}c.strokeStyle='#e8edf2';c.lineWidth=1.5;c.stroke()}
- c.fillStyle='#273341';c.fillRect(0,bottom+18,W,gh-3);c.fillStyle='rgba(180,140,255,.72)';c.fillRect(0,bottom+18,W*gr/24,gh-3);
+ c.fillStyle=gdBg('#273341');c.fillRect(0,bottom+18,W,gh-3);c.fillStyle='rgba(180,140,255,.72)';c.fillRect(0,bottom+18,W*gr/24,gh-3);
  c.strokeStyle='#6d588f';c.beginPath();c.moveTo(0,bottom+18);c.lineTo(W,bottom+18);c.stroke();
  c.fillStyle='#b7a0df';c.fillText(gr.toFixed(1)+' dB GR',W-78,H-3);
 }
