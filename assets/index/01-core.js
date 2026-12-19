@@ -6,7 +6,7 @@ const mk=(name,type,o)=>Object.assign({name,type,vol:.8,gain:1,pan:0,panAmt:100,
 const KIT={Kick:['Kick','HardingsNGGYUKick','EminemKick','GritKick','LeavingKick','VillKick','ExaggerateKick','SwagKick','DirtyKick','ChopBassKick','DJPaulKick'],Snare:['NGGYUSnare','707Snare'],Clap:['DanceClap','PluckClap','LowClap','TrapClap','KhaledClap','ClubClap','SynthesizedClap','SnapClap'],'Closed hat':['HiHatClosed','VerbClosedHat'],'Open hat':['HiHatOpen','VerbOpenHat'],Rimshot:['Rimmshot'],Sidestick:['Sidestick'],Tambourine:['Tambourine'],Cowbell:['Cowbell','VintageCowbell'],Cabasa:['Cabasa'],Snap:['Snap','SmallSnap','MaticSnap']};
 const KITX={Misc:['K1','K2','K3','K4']},KALL=Object.assign({},KIT,KITX);
 const kitSound=(k,f=KIT[k][0])=>({type:'sample',kit:k,file:f,id:'kit:'+f}),kitCh=k=>mk(k,'sample',kitSound(k));
-function upgrade(q){(q.ch||[]).forEach(c=>{if(c.type=='3x'&&c.name=='3x Osc')c.name='3x-Gem'});
+function upgrade(q){delete q.mixerScenes;delete q.effectPresets;delete q.takeGroups;(q.ch||[]).forEach(c=>{if(c.type=='3x'&&c.name=='3x Osc')c.name='3x-Gem'});
   if(!q.kit){q.kit=1;const old={kick:'Kick',snare:'Snare',hat:'Closed hat'};
   q.ch.forEach(c=>{const k=old[c.type];if(k){if(c.name=='Hat')c.name=k;Object.assign(c,kitSound(k))}});
   Object.keys(KIT).forEach(k=>q.ch.some(c=>c.kit==k)||q.ch.push(kitCh(k)))}
@@ -156,10 +156,10 @@ const patRangeActive=()=>patRangeKey===String(pat)&&patRangeB>patRangeA&&patRang
 const total=()=>{if(!song){if(loopOn&&patRangeActive())return patRangeB-patRangeA;return Math.max(1,steps()-Math.min(patCue,steps()-1))}if(loopOn){const a=Math.max(0,P.loopA|0),b=Math.max(a+1,P.loopB|0);return(b-a)*16}return P.bars*16};
 const absStep=()=>{if(!song){if(loopOn&&patRangeActive())return patRangeA+step%total();return Math.min(patCue,steps()-1)+step%total()}if(loopOn)return Math.max(0,P.loopA|0)*16+step%total();return step%total()};
 function tick(){const now=ac.currentTime;if(next<now-.08)next=now+.03; // main thread stalled: resync instead of firing every missed step at once
- while(next<now+.3){const abs=absStep();if(met&&abs%4==0)click(G,next,abs%16==0);sched2(G,abs,next,song);const s=abs;setTimeout(()=>mark(s),Math.max(0,(next-ac.currentTime)*1000));next+=sd();step=(step+1)%total();if(!step)G.cp=null;if(rec&&step==0){stop();break}}}
-function mark(s){if(!timer)return;const bar=Math.floor(s/16);$('pos').textContent=String(bar+1).padStart(3,'0')+':'+(((s%16)>>2)+1)+':'+(s%4+1);document.querySelectorAll('.now').forEach(e=>e.classList.remove('now'));
+ while(next<now+.3){const abs=absStep();if(met&&abs%4==0)click(G,next,abs%16==0);sched2(G,abs,next,song);const s=abs,delay=Math.max(0,(next-ac.currentTime)*1000),markAt=performance.now()+delay;setTimeout(()=>mark(s,markAt),delay);next+=sd();step=(step+1)%total();if(!step)G.cp=null;if(rec&&step==0){stop();break}}}
+function mark(s,markAt){if(!timer)return;const bar=Math.floor(s/16);$('pos').textContent=String(bar+1).padStart(3,'0')+':'+(((s%16)>>2)+1)+':'+(s%4+1);document.querySelectorAll('.now').forEach(e=>e.classList.remove('now'));
 let local=s;if(song){const c=P.clips.find(o=>o.t=='p'+pat&&s>=o.s&&s<o.s+o.l);local=c?(s-c.s)%steps():-1;tlHead(s)}
-curLocal=local;window.prHead&&prHead(local);document.querySelectorAll('[data-t="'+local+'"]').forEach(e=>e.classList.add('now'));if(tab=='Song')document.querySelectorAll('[data-bar="'+bar+'"]').forEach(e=>e.classList.add('now'))}
+curLocal=local;if(window.kbRecordMark)window.kbRecordMark(local,markAt||performance.now());window.prHead&&prHead(local);document.querySelectorAll('[data-t="'+local+'"]').forEach(e=>e.classList.add('now'));if(tab=='Song')document.querySelectorAll('[data-bar="'+bar+'"]').forEach(e=>e.classList.add('now'))}
 function warm(){if(G){routeMaster(G);P.ch.forEach((c,i)=>strip(G,i))}}
 function dxPrecompute(nSteps,isSong){const d=sd(),pre={};
  const add=(i,tt,n)=>{if(!P.ch[i]||!['dx10','x1987'].includes(P.ch[i].type))return;const a=n[3]!=null?n[3]:.9,note=n[1]|0,dur=Math.max(.03,(n[2]||1)*d);(pre[i]=pre[i]||[]).push({t:tt,k:'on',n:note,v:a},{t:tt+dur,k:'off',n:note})};
@@ -169,8 +169,9 @@ function dxPrecompute(nSteps,isSong){const d=sd(),pre={};
 function dispose(g){try{g.s.forEach(s=>{if(!s)return;[s.f,s.q,s.c,s.b,s.d,s.gb,s.k,s.rv,s.dx,s.x7].forEach(n=>{if(n&&n.port)n.port.postMessage({kill:1})});[s.f,s.q,s.c,s.b,s.d,s.gb,s.k,s.ri,s.v,s.p,s.r,s.a,s.rv,s.dx,s.x7].forEach(n=>{try{n&&n.disconnect()}catch(e){}})});if(g.mc&&g.mc.port)g.mc.port.postMessage({kill:1});[g.out,g.mc,g.lim,g.m,g.an].forEach(n=>{try{n&&n.disconnect()}catch(e){}})}catch(e){}}
 function start(){clearInterval(timer);ctx();warm();cacheWarm();G.cp=null;step=(song&&!loopOn)?cue:0;next=ac.currentTime+.12;
   if(countIn&&!rec){const d=sd();for(let i=0;i<4;i++)click(G,next+i*d*4,i==0);next+=d*16}
+  if(window.kbRecordMark){const first=absStep();let local=first;if(song){const clip=P.clips.find(c=>c.t=='p'+pat&&first>=c.s&&first<c.s+c.l);local=clip?(first-clip.s)%steps():-1}window.kbRecordMark(local,performance.now()+Math.max(0,(next-ac.currentTime)*1000));}
   if(typeof gbSyncAll==='function')gbSyncAll();
   timer=setInterval(tick,30);$('play').textContent='Stop';document.querySelectorAll('.nplay').forEach(b=>{b.textContent='Stop';b.classList.add('on')});kick()}
-function stop(){playGen++;clearInterval(timer);timer=0;if(G){const o=G;G=graph(ac);dispose(o);setTimeout(warm,0)}$('play').textContent='Play';document.querySelectorAll('.nplay').forEach(b=>{b.textContent='Play';b.classList.remove('on')});vclr();curLocal=-1;window.prHead&&prHead(-1);$('pos').textContent='001:1:1';if(rec){rec.stop();rec=0}}
+function stop(){if(window.kbReleaseAll)window.kbReleaseAll();playGen++;clearInterval(timer);timer=0;if(G){const o=G;G=graph(ac);dispose(o);setTimeout(warm,0)}$('play').textContent='Play';document.querySelectorAll('.nplay').forEach(b=>{b.textContent='Play';b.classList.remove('on')});vclr();curLocal=-1;window.prHead&&prHead(-1);$('pos').textContent='001:1:1';if(rec){rec.stop();rec=0}}
 const DATA={};function st(){P.ch.forEach(c=>c.data&&(DATA[c.id]=c.data));return JSON.stringify(P,(k,v)=>k=='data'?undefined:v)}
 function snap(){hist.push(st());fut.length=0;if(hist.length>40)hist.shift();dirty=1}

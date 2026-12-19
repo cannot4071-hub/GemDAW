@@ -74,7 +74,7 @@ function sfImport(i){pick('*/*',async file=>{if(!file)return;let ab,sf;
  const id='sf'+Date.now().toString(36);SFS[id]=sf;const saved=await sfSave(id,ab),p0=sfFind(sf,0,0),nm=file.name.replace(/\.sf2$/i,'');
  snap();if(i==null){P.ch.push(mk(nm.slice(0,18)||'SF2','sf2',{base:60,vol:.7,sf:{id,file:nm,bank:p0.bank,patch:p0.num,a:0,d:0,r:0,mod:0}}));i=P.ch.length-1;sel=i}
  else P.ch[i].sf=Object.assign({a:0,d:0,r:0,mod:0},P.ch[i].sf,{id,file:nm,bank:p0.bank,patch:p0.num});
- dirty=1;render();sfEdit(i);if(!saved)alert('The SoundFont is loaded for this session, but this device would not store it. Import it again next time.')})}
+ dirty=1;render();if(window.GemTrackManager&&GemTrackManager.refresh)GemTrackManager.refresh();sfEdit(i);if(!saved)alert('The SoundFont is loaded for this session, but this device would not store it. Import it again next time.')})}
 const sfTM={a:[.002,5],d:[.02,10],r:[.01,10]},sfT2N=(k,s)=>{if(!(s>0))return 0;const[a,b]=sfTM[k];return Math.max(.03,Math.min(1,Math.log(s/a)/Math.log(b/a)))},sfN2T=(k,n)=>{if(n<.02)return 0;const[a,b]=sfTM[k];return a*Math.pow(b/a,n)},
  sfTf=s=>s<=0?'Auto':s<1?Math.round(s*1000)+' ms':s.toFixed(2)+' s';
 function sfFader(par,lab,get,set,fmt,done){const w=el('div','sff'),tr=el('div','sfft'),cap=el('div','sfc'),val=el('div','sfv'),b=el('b','',lab);tr.append(el('i'),cap);

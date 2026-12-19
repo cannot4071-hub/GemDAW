@@ -1,5 +1,5 @@
 /* RC73 session notebook: a persistent project-local scratchpad for arrangement and mix decisions. */
 (()=>{
  function open(){P.meta=P.meta||{title:'Untitled session',created:Date.now()};const p=GemUX.panel('Session notebook','Notes are embedded in this project file. Use this for arrangement ideas, recording notes and mix decisions.');const area=document.createElement('textarea');area.rows=12;area.style.width='100%';area.style.resize='vertical';area.placeholder='Intro: 8 bars…\nBass enters at bar 9…\nMix notes…';area.value=P.meta.notes||'';const save=()=>{P.meta.notes=area.value;P.meta.notesUpdated=Date.now();dirty=1};area.addEventListener('input',save);p.body.append(area);const row=GemUX.row();row.append(GemUX.btn('Copy notes',()=>GemUX.copy(area.value)),GemUX.btn('Clear notes',()=>{if(confirm('Clear the session notebook?')){snap();area.value='';save()}}));p.body.append(row);p.body.append(GemUX.text('p','Last edited: '+(P.meta.notesUpdated?new Date(P.meta.notesUpdated).toLocaleString():'not yet saved'),'gux-muted'))}
- window.GemSessionNotes={open};const b=GemUX.btn('Notebook',open,{title:'Session notebook'});b.dataset.rc73='1';$('tabs').append(b);
+ window.GemSessionNotes={open};$('tabs').append(GemUX.tabButton('Notebook',open,{title:'Session notebook'}));
 })();

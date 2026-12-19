@@ -32,10 +32,17 @@
   @media(max-width:600px){.gux-shade{align-items:stretch;padding:0}.gux-panel{width:100%;max-height:100vh;border:0}.gux-body{padding:8px}.gux-head{padding:9px}}
   :where(html.oled) .gux-panel{background:#000;border-color:#555}
   :where(html.oled) .gux-head,:where(html.oled) .gux-section,:where(html.oled) .gux-kv>div{background:#080808}
+  :where(html.oled) .gux-btn{background:#000;color:#e8edf2;border-color:#3c3c3c;box-shadow:inset 0 0 0 1px #3c3c3c}
+  :where(html.oled) .gux-btn.primary{background:#ffb238;color:#151b22;border-color:#ffb238;box-shadow:none}
+  :where(html.oled) .gux-btn.danger{background:#000;color:#ffaaa2;border-color:#a55c5c}
+  :where(html.oled) .gux-row input,:where(html.oled) .gux-row select,:where(html.oled) .gux-row textarea,:where(html.oled) .gux-body input,:where(html.oled) .gux-body select,:where(html.oled) .gux-body textarea{background:#000;color:#e8edf2;border-color:#444;box-shadow:inset 0 0 0 1px #242424}
+  :where(html.oled) .gux-toast{background:#000;border-color:#555}
+  :where(html.oled) .gux-kv>div{border-color:#444}
   `;
   document.head.append(style);
   const toastWrap=document.createElement('div');toastWrap.className='gux-toast-wrap';document.body.append(toastWrap);
   const btn=(label,fn,opt={})=>{const b=document.createElement('button');b.className='gux-btn'+(opt.primary?' primary':'')+(opt.danger?' danger':'');b.type='button';b.textContent=label;if(opt.title)b.title=opt.title;if(opt.disabled)b.disabled=true;b.addEventListener('click',fn);return b};
+  const tabButton=(label,fn,opt={})=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(opt.title)b.title=opt.title;b.dataset.rc73='1';b.addEventListener('click',fn);return b};
   const section=(title)=>{const s=document.createElement('section');s.className='gux-section';if(title){const h=document.createElement('h3');h.textContent=title;s.append(h)}return s};
   const row=()=>{const r=document.createElement('div');r.className='gux-row';return r};
   const text=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e};
@@ -55,5 +62,5 @@
     return{shade,box,head,body,close:remove,button:btn,section,row,text,field};
   }
   function toast(message,type='info',duration=2600){const e=text('div',message,'gux-toast'+(type==='error'?' error':type==='good'?' good':''));toastWrap.append(e);setTimeout(()=>{e.style.opacity='0';setTimeout(()=>e.remove(),180)},duration);return e}
-  window.GemUX={btn,section,row,text,field,panel,toast,copy:value=>{try{navigator.clipboard.writeText(String(value)).then(()=>toast('Copied to clipboard.','good')).catch(()=>toast('Clipboard access is unavailable.','error'))}catch(e){toast('Clipboard access is unavailable.','error')}},safe:(fn)=>{try{return fn()}catch(e){console.error(e);toast(e.message||'Something went wrong.','error');return null}}};
+  window.GemUX={btn,tabButton,section,row,text,field,panel,toast,copy:value=>{try{navigator.clipboard.writeText(String(value)).then(()=>toast('Copied to clipboard.','good')).catch(()=>toast('Clipboard access is unavailable.','error'))}catch(e){toast('Clipboard access is unavailable.','error')}},safe:(fn)=>{try{return fn()}catch(e){console.error(e);toast(e.message||'Something went wrong.','error');return null}}};
 })();

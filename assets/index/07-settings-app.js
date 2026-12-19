@@ -5,6 +5,14 @@ let gz=1;try{gz=parseFloat(localStorage.gdzoom)||1}catch(e){}
 function gdZoom(z){gz=Math.max(.6,Math.min(1.8,Math.round(z*20)/20));try{localStorage.gdzoom=gz}catch(e){}const m=document.querySelector('meta[name=viewport]'),w=Math.round((screen.width||innerWidth)/gz);
   m.content=gz==1?'width=device-width,initial-scale=1,user-scalable=no':'width='+w+',initial-scale='+gz+',minimum-scale='+gz+',maximum-scale='+gz+',user-scalable=no'}
 gdZoom(gz);
+// Accessibility lives inside Settings; preferences persist across sessions.
+const ACCESS_KEY='gemdaw.rc73.accessibility';
+let accessPrefs={scale:1,focus:true,contrast:false,motion:false};
+try{accessPrefs=Object.assign(accessPrefs,JSON.parse(localStorage.getItem(ACCESS_KEY)||'{}'))}catch(e){}
+const accessStyle=el('style');accessStyle.textContent='html.gux-contrast{filter:contrast(1.18)}html.gux-focus-visible :focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}html.gux-reduced *{scroll-behavior:auto!important;animation-duration:.001ms!important;transition-duration:.001ms!important}body{font-size:calc(11px * var(--gux-scale,1))}:where(html.oled) .sw{background:#111;border:1px solid #444}:where(html.oled) .sw.on{background:#ffb238;border-color:#ffb238}';document.head.append(accessStyle);
+function applyAccessibility(){document.documentElement.style.setProperty('--gux-scale',String(accessPrefs.scale));document.documentElement.classList.toggle('gux-contrast',!!accessPrefs.contrast);document.documentElement.classList.toggle('gux-focus-visible',!!accessPrefs.focus);document.documentElement.classList.toggle('gux-reduced',!!accessPrefs.motion)}
+function saveAccessibility(){try{localStorage.setItem(ACCESS_KEY,JSON.stringify(accessPrefs))}catch(e){}applyAccessibility()}
+applyAccessibility();
 // OLED mode: dark and gray surfaces go to pure black, colours stay normal (CSS overrides in index.html under html.oled)
 let oled=false;try{oled=localStorage.gdoled==='1'}catch(e){}
 function gdOled(on){oled=!!on;try{localStorage.gdoled=oled?'1':'0'}catch(e){}document.documentElement.classList.toggle('oled',oled)}
@@ -22,6 +30,10 @@ function openSettings(){if($('gset'))return;let info={on:false,perm:false,pkg:''
   const swp=el('div','sw'+(padOn?' on':''));swp.onclick=()=>{padOn=!padOn;try{localStorage.lrpad=padOn?'1':'0'}catch(e){}swp.classList.toggle('on',padOn);render()};const swi=el('div','sw'+(padInvert?' on':''));swi.onclick=()=>{padInvert=!padInvert;try{localStorage.lrpadinvert=padInvert?'1':'0'}catch(e){}swi.classList.toggle('on',padInvert)};
   b.append(el('h3','','Settings'),row('ANGLE rendering (restart needed)',sw),msg,row('Song: mousepad instead of Hand button',swp),row('Song: invert mousepad movement',swi),row('Audio engine',latb),row('OLED mode (true black surfaces)',swo),
     row('Interface zoom',el('span','gzr',''),),el('p','tiny','Renderer in use: '+gdRenderer()));
+  const accTitle=el('h4','','Accessibility');accTitle.style.cssText='margin:14px 0 4px;padding-top:10px;border-top:1px solid #3a4858';
+  const scaleSelect=el('select');[[.85,'85%'],[.9,'90%'],[.95,'95%'],[1,'100%'],[1.05,'105%'],[1.1,'110%'],[1.15,'115%'],[1.2,'120%'],[1.25,'125%'],[1.3,'130%'],[1.35,'135%'],[1.4,'140%'],[1.45,'145%'],[1.5,'150%']].forEach(([v,t])=>scaleSelect.add(new Option(t,String(v))));scaleSelect.value=String(accessPrefs.scale);scaleSelect.onchange=()=>{accessPrefs.scale=+scaleSelect.value;saveAccessibility();msg.textContent='Interface text size updated.'};
+  const accessSwitch=(label,key)=>{const toggle=el('div','sw'+(accessPrefs[key]?' on':''));toggle.role='switch';toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-checked',String(!!accessPrefs[key]));toggle.tabIndex=0;const change=()=>{accessPrefs[key]=!accessPrefs[key];toggle.classList.toggle('on',!!accessPrefs[key]);toggle.setAttribute('aria-checked',String(!!accessPrefs[key]));saveAccessibility();msg.textContent=label+' updated.'};toggle.onclick=change;toggle.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();change()}};return toggle};
+  b.append(accTitle,row('Interface text size',scaleSelect),row('Stronger keyboard focus',accessSwitch('Stronger keyboard focus','focus')),row('Higher display contrast',accessSwitch('Higher display contrast','contrast')),row('Reduce motion and transitions',accessSwitch('Reduce motion and transitions','motion')));
   const zr=b.querySelector('.gzr');zr.append(el('button','','−',()=>{gdZoom(gz-.1);zs()}),zl,el('button','','+',()=>{gdZoom(gz+.1);zs()}),el('button','','Reset',()=>{gdZoom(1);zs()}));
   b.append(el('button','','Close',close));m.append(b);m.onclick=e=>{if(e.target===m)close()};document.body.append(m)}
 // Credits: a popup with a single OK button, shown once per app session
