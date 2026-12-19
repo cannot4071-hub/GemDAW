@@ -4,8 +4,21 @@
 // Data: P.clips = [{t:'p0'|audioId, s:startStep, l:lengthSteps}], 16 steps per bar.
 let lastClk=null,tlz=64,snapV=16,selClip=null,TLph=null,tlLast=0;let padOn=false,padInvert=false;try{padOn=localStorage.lrpad=='1';padInvert=localStorage.lrpadinvert=='1'}catch(e){}
 const LH=44,RH=22,HW=86,PK={};
-function tlPadPlace(){const p=document.getElementById('tlpad'),v=document.getElementById('view');if(!p||!v)return;const r=v.getBoundingClientRect();p.style.left=(r.left+10)+'px';p.style.top=Math.max(r.top+60,r.bottom-88-10)+'px'}
-try{new ResizeObserver(tlPadPlace).observe(document.getElementById('view'))}catch(e){}addEventListener('resize',tlPadPlace);
+const tlPadOrient=()=>innerWidth>=innerHeight?'landscape':'portrait';let tlPadOrientation=tlPadOrient(),tlPadCustom=null;
+function tlPadPlace(reset=false){
+  const p=document.getElementById('tlpad'),v=document.getElementById('view');if(!p||!v)return;
+  if(reset)tlPadCustom=null;
+  const r=v.getBoundingClientRect(),maxX=Math.max(0,innerWidth-p.offsetWidth),maxY=Math.max(0,innerHeight-p.offsetHeight);
+  const clamp=(n,hi)=>Math.max(0,Math.min(hi,n));
+  const defLeft=r.left+10,defTop=Math.max(r.top+60,r.bottom-p.offsetHeight-10);
+  const left=clamp(tlPadCustom?tlPadCustom.left:defLeft,maxX),top=clamp(tlPadCustom?tlPadCustom.top:defTop,maxY);
+  p.style.left=left+'px';p.style.top=top+'px';
+  if(tlPadCustom)tlPadCustom={left,top};
+}
+function tlPadViewportChanged(){const o=tlPadOrient(),reset=o!==tlPadOrientation;tlPadOrientation=o;tlPadPlace(reset)}
+try{new ResizeObserver(()=>tlPadPlace(false)).observe(document.getElementById('view'))}catch(e){}
+addEventListener('resize',tlPadViewportChanged);addEventListener('orientationchange',tlPadViewportChanged);
+try{if(screen.orientation&&screen.orientation.addEventListener)screen.orientation.addEventListener('change',tlPadViewportChanged)}catch(e){}
 const isPat=id=>/^p\d+$/.test(id),sc=()=>P.clips.includes(selClip)?selClip:null;
 const tlLanes=()=>P.pats.map((_,p)=>({id:'p'+p,name:pname(p),col:COL[p%8]})).concat(P.ch.map((c,i)=>c.type=='audio'?{id:c.id,name:c.name,col:COL[i%8],au:1,i}:null).filter(Boolean));
 // Overwrite overlaps on the same track, like ACID does
@@ -29,10 +42,13 @@ function songView(v){
   const g=el('div','tl'),rul=el('canvas','tlr'),hd=el('div','tlh'),wrap=el('div','tlw'),cv=el('canvas','tlb'),ph=el('div','tlp');
   g.style.gridTemplateColumns=HW+'px '+W+'px';rul.width=W;rul.height=RH;cv.width=W;cv.height=H;TLph=ph;
   g.append(el('div','tlc','Tracks'),rul,hd,wrap);wrap.append(cv,ph);v.append(g);
-  if(padOn){const o=document.getElementById('tlpad');if(o)o.remove();const pad=el('div','');pad.id='tlpad';const dot=el('i'),lb=el('b','','MOVE');pad.append(dot,lb);v.append(pad);let pn=null;
-   pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);pn={x:e.clientX,y:e.clientY,s:v.scrollLeft,t:v.scrollTop};pad.classList.add('on')};
+  if(padOn){const o=document.getElementById('tlpad');if(o)o.remove();const pad=el('div','');pad.id='tlpad';const dot=el('i'),lb=el('b','','MOVE'),grip=el('button','tlpad-grip','✥');grip.type='button';grip.title='Move mousepad';grip.setAttribute('aria-label','Move mousepad');pad.append(dot,lb,grip);v.append(pad);let pn=null,gp=null;
+   pad.onpointerdown=e=>{if(e.target===grip||grip.contains(e.target))return;pad.setPointerCapture(e.pointerId);pn={x:e.clientX,y:e.clientY,s:v.scrollLeft,t:v.scrollTop};pad.classList.add('on')};
    pad.onpointermove=e=>{if(!pn)return;const dir=padInvert?-1:1;v.scrollLeft=pn.s-(e.clientX-pn.x)*3.5*dir;v.scrollTop=pn.t-(e.clientY-pn.y)*2.5*dir;const r=pad.getBoundingClientRect();dot.style.left=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100))+'%';dot.style.top=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100))+'%'};
-   pad.onpointerup=pad.onpointercancel=()=>{pn=null;pad.classList.remove('on');dot.style.left=dot.style.top='50%'};tlPadPlace()}
+   pad.onpointerup=pad.onpointercancel=()=>{pn=null;pad.classList.remove('on');dot.style.left=dot.style.top='50%'};
+   grip.onpointerdown=e=>{e.preventDefault();e.stopPropagation();const r=pad.getBoundingClientRect();gp={x:e.clientX,y:e.clientY,left:r.left,top:r.top};grip.setPointerCapture(e.pointerId);pad.classList.add('moving')};
+   grip.onpointermove=e=>{if(!gp)return;e.preventDefault();const maxX=Math.max(0,innerWidth-pad.offsetWidth),maxY=Math.max(0,innerHeight-pad.offsetHeight),left=Math.max(0,Math.min(maxX,gp.left+e.clientX-gp.x)),top=Math.max(0,Math.min(maxY,gp.top+e.clientY-gp.y));pad.style.left=left+'px';pad.style.top=top+'px';tlPadCustom={left,top}};
+   grip.onpointerup=grip.onpointercancel=()=>{gp=null;pad.classList.remove('moving')};tlPadPlace()}
   lanes.forEach(l=>{const b=el('button','tln',l.name,()=>{if(l.au)chEdit(l.i);else{pat=+l.id.slice(1);tab=pk(pat)=='k'?'Notes':'Beat';render()}}),lm=()=>l.au?!!P.ch[l.i].mute:!!(P.pm&&P.pm[l.id]),lq=el('span','tll'+(lm()?'':' on'));lq.title='Mute / unmute';lq.onclick=e=>{e.stopPropagation();snap();if(l.au){P.ch[l.i].mute=!P.ch[l.i].mute;mix()}else{P.pm=P.pm||{};P.pm[l.id]=!P.pm[l.id]}dirty=1;render()};b.append(lq);b.style.setProperty('--c',l.col);hd.append(b)});
   ph.style.left=(timer?tlLast:cue)*pp+'px';
   function draw(){const x=cv.getContext('2d'),r=rul.getContext('2d');x.clearRect(0,0,W,H);
