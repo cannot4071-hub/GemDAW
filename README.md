@@ -86,6 +86,7 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 - **GEM-X1987** — DX7 implementation with `.syx` file import support.
 - **GEMMIE DX10** — Reimplementation of Paul Kellett’s DX10 synth.
 - **Gemmie Slap M1** — Slap bass instrument.
+- **GemBass** — Three-oscillator monophonic bass synth with a resonant filter, pluck envelope and three-band tone controls.
 - **GEM SF PLAYER** — Plays SoundFont 2 files.
 - **3x-Gem** — Three-oscillator synth, best used with chorus.
 
