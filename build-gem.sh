@@ -13,3 +13,9 @@ clang --target=wasm32 -O3 -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--export-
 
 # Sample DSP: WSOLA time-stretch, cubic resampling, and onset-based tempo detection
 clang --target=wasm32-wasi -O3 -fno-math-errno -std=c99 -Wall -nostartfiles -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,-z,stack-size=131072 -o assets/sample_dsp.wasm native/sample_dsp.c -lm
+
+# Fruity Delay 2-style stereo delay (new C++ implementation; existing C sources remain unchanged).
+clang++ --target=wasm32-wasi -O3 -fno-exceptions -fno-rtti -std=c++17 -Wall \
+  -nostartfiles -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all \
+  -Wl,--initial-memory=8388608 -Wl,--max-memory=16777216 \
+  -o assets/fruitydelay2.wasm native/fruity_delay2.cpp -lm
