@@ -1,5 +1,5 @@
 function addPat(clone,kind){snap();const n=P.pats.length,k=clone?pk(pat):(kind||'d');P.lens[n]=clone?steps():16;P.pats.push(clone?copy(P.pats[pat]):{});(P.pk=P.pk||[])[n]=k;(P.names=P.names||[])[n]=clone?pname(pat)+' copy':'';pat=n;if(!clone)tab=k=='k'?'Notes':'Beat';render()}
-function patBar(v){bar(v,[['+ New Piano Roll Pattern',()=>addPat(0,'k')],['Clone',()=>addPat(1)],['Rename',renamePat],['Delete pattern',delPat]]);
+function patBar(v){bar(v,[['+ New Piano Roll Pattern',()=>addPat(0,'k')],['Clone',()=>addPat(1)],['Rename',renamePat],['Delete pattern',delPat],['Loop',()=>$('loop').click(),!!loopOn]]);
   const b=v.lastChild,s=el('select'),ln=el('input');P.pats.forEach((_,i)=>pk(i)=='k'&&s.add(new Option(pname(i),i)));s.value=pat;s.onchange=()=>{pat=+s.value;render()};
   const LM=pk(pat)=='k'?16384:128;ln.type='number';ln.min=1;ln.max=LM;ln.step=1;ln.style.width='56px';ln.value=+(steps()/4).toFixed(2);ln.onchange=()=>{let n=Math.round(+ln.value);if(!(n>=1))n=1;n=Math.min(LM,n);snap();P.lens[pat]=n*4;stop();render()};
   b.prepend(el('span','tiny','Pattern'),s,el('span','tiny','Len'),ln)}

@@ -115,6 +115,7 @@ function pianoRoll(v,c){
  g.scrollLeft=prScroll.x||0;g.scrollTop=prScroll.y==null?(P.rollY!=null?Math.max(0,P.rollY*RH):Math.max(0,(PHI-((c.base||60)+12*oct+12))*RH-g.clientHeight/2)):prScroll.y;prScroll.x=g.scrollLeft;prScroll.y=g.scrollTop;sync()}
 
 function patternRangeBar(v){
+  if(!loopOn)return;
   const key=String(pat),len=steps(),bars=Math.max(1,Math.ceil(len/16)),bw=76,w=bars*bw,h=34;
   if(patRangeKey!==key){patRangeKey=key;patCue=0;patRangeA=0;patRangeB=0}
   patCue=Math.max(0,Math.min(len-1,patCue|0));
