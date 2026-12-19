@@ -38,10 +38,10 @@ function strip(g,i){if(g.s[i])return g.s[i];const x=g.x,f=x.createBiquadFilter()
 f.connect(ri);ri.connect(v);ri.connect(r);
 v.connect(p);p.connect(g.out);if(wantAn())p.connect(a);return set(g,i,g.s[i]={f,v,p,r,a,ri,nx:v})}
 // C plugins include the shared effects, instruments, GemDelay and Gem Beat.
-const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',blood:'gemblood.wasm',delay:'gemdelay.wasm',beat:'gembeat.wasm'},GEMW={};let GQ=null;
+const GEMF={chorus:'gem60chorus.wasm',comp:'gemmie.wasm',eq:'gemq.wasm',verb:'gemverb.wasm',dx10:'gemdx10.wasm',bass:'gembass.wasm',blood:'gemblood.wasm',delay:'gemdelay.wasm',beat:'gembeat.wasm'},GEMW={};let GQ=null;
 async function gemLoad(x){await x.audioWorklet.addModule('gem.js');for(const k in GEMF)if(!GEMW[k]){const r=await fetch(GEMF[k]);GEMW[k]=await r.arrayBuffer();try{GEMM[k]=await WebAssembly.compile(GEMW[k])}catch(e){}}x.wg=1}
 const GEMM={};let gemBad=0;
-const gemNode=(x,u,m,notes)=>{const base={unit:u,wasm:GEMW[u],msg:Object.assign({jump:1},m||{})};if(notes&&notes.length)base.notes=notes;const opt={outputChannelCount:[2],processorOptions:base};if(u==='dx10')opt.numberOfInputs=0;const mk=o=>new AudioWorkletNode(x,'gem-fx',Object.assign({},opt,{processorOptions:Object.assign({},base,o)}));if(GEMM[u]&&!gemBad){try{return mk({mod:GEMM[u]})}catch(e){gemBad=1}}return mk({})},gemSend=(n,m)=>n.port.postMessage(m);
+const gemNode=(x,u,m,notes)=>{const base={unit:u,wasm:GEMW[u],msg:Object.assign({jump:1},m||{})};if(notes&&notes.length)base.notes=notes;const opt={outputChannelCount:[2],processorOptions:base};if(u==='dx10'||u==='bass')opt.numberOfInputs=0;const mk=o=>new AudioWorkletNode(x,'gem-fx',Object.assign({},opt,{processorOptions:Object.assign({},base,o)}));if(GEMM[u]&&!gemBad){try{return mk({mod:GEMM[u]})}catch(e){gemBad=1}}return mk({})},gemSend=(n,m)=>n.port.postMessage(m);
 const eqMsg=c=>{const q=eqOf(c),s=[];q.forEach((b,k)=>s.push([3*k,b.f],[3*k+1,b.g],[3*k+2,b.q]));s.push([12,c.eqOff?1:0]);return{set:s,apply:1}};
 const cpMsg=f=>({set:[[0,f.thr],[1,f.ratio],[2,f.att/1000],[3,f.rel/1000],[4,f.gain],[5,CPT[f.type|0][1]]],apply:1});
 const BLOODDEF={on:false,preBand:.18,color:.5,preAmp:.22,x100:false,postFilter:.72,postGain:.72};
@@ -71,6 +71,9 @@ const DXDEF=[.35,.5,.3,0,0,.78,.35,.2,.5,.5,0,.65,.45,.3,.35],DXR=[.25,.5,1,2,3,
 const dxOf=c=>{if(!Array.isArray(c.dx)||c.dx.length<15){const d=DXDEF.slice();if(Array.isArray(c.dx))for(let i=0;i<c.dx.length&&i<15;i++)d[i]=+c.dx[i];c.dx=d}return c.dx};
 const dxMsg=c=>{const p=dxOf(c);return{set:p.map((v,i)=>[i,+v]),apply:1}};
 const dxMs=s=>s<1?Math.round(s*1000)+' ms':s.toFixed(2)+' s';
+const BASSDEF=[1,1,1,.5,.5,.5,.48,.18,.50,.34,.08,.55,.66,.32,.10,.66,.85];
+const bassOf=c=>{if(!Array.isArray(c.bass)||c.bass.length<17){const d=BASSDEF.slice();if(Array.isArray(c.bass))for(let i=0;i<c.bass.length&&i<17;i++)d[i]=+c.bass[i];c.bass=d}return c.bass};
+const bassMsg=c=>({set:bassOf(c).map((v,i)=>[i,+v]),apply:1});
 async function gqInit(){try{const b=await(await fetch(GEMF.eq)).arrayBuffer(),e=(await WebAssembly.instantiate(b,{})).instance.exports;GQ={e,L:new Float32Array(e.memory.buffer,e.l(),512),R:new Float32Array(e.memory.buffer,e.r(),512)}}catch(x){}}
 // Gem Quantisizer curve for the editor: the same C filters, asked for their response (dB) at the given frequencies
 function eqResp(c,fr,out){if(!GQ){out.fill(0);return}const e=GQ.e;e.init(ac?ac.sampleRate:48000);eqMsg(c).set.forEach(([i,v])=>e.set(i,v));e.apply();
@@ -90,6 +93,8 @@ s.f.frequency.value=80*Math.pow(c.type=='sf2'?600:225,c.cut);s.v.gain.value=c.mu
 if(c.rev>0&&g.x.wg){if(!s.rv){s.rv=gemNode(g.x,'verb',rvMsg(rvOf(c)));s.r.connect(s.rv);s.rv.connect(s.nx||s.v)}else gemSend(s.rv,rvMsg(rvOf(c)))}
 if(c.type=='dx10'&&g.x.wg&&GEMW.dx10){if(!s.dx){s.dx=gemNode(g.x,'dx10',dxMsg(c),g.dxPre&&g.dxPre[i]);try{s.dx.connect(s.f)}catch(e){}}else gemSend(s.dx,dxMsg(c))}
 else if(s.dx){try{s.dx.port.postMessage({kill:1})}catch(e){}try{s.dx.disconnect()}catch(e){}s.dx=null}
+if(c.type=='gembass'&&g.x.wg&&GEMW.bass){if(!s.bass){s.bass=gemNode(g.x,'bass',bassMsg(c));try{s.bass.connect(s.f)}catch(e){}}else gemSend(s.bass,bassMsg(c))}
+else if(s.bass){try{s.bass.port.postMessage({kill:1})}catch(e){}try{s.bass.disconnect()}catch(e){}s.bass=null}
 return s}
 const mix=()=>{if(!G)return;G.m.gain.value=P.master??1;routeMaster(G);G.s.forEach((s,i)=>s&&P.ch[i]&&set(G,i,s))};
 function sus(g,to,t,a,dur){const e=g.x.createGain(),at=Math.min(.008,dur/4);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(a,t+at);e.gain.setValueAtTime(a,t+dur);e.gain.linearRampToValueAtTime(0,t+dur+.07);e.connect(to);return e}
@@ -106,7 +111,7 @@ function grow(t){if(!P.free)return;const cap=pk(pat)=='k'?KMAX:512;let L=steps()
 function voiceVel(g,i,t,m,dur,vel){const x=g.x,c=P.ch[i],to=strip(g,i).f,a=vel!=null?vel:.9;
 if(c.type=='x1987'){const n=GemX.node(x,strip(g,i),c,g.dxPre&&g.dxPre[i]);if(n&&!g.dxPre)GemX.send(n,c,[{t:t,k:'on',n:m|0,v:a},{t:t+Math.max(.03,dur),k:'off',n:m|0}]);return}
 if(c.type=='m1'){SlapM1.voice(x,to,t,m|0,a).stop(t+Math.max(.03,dur));return}
-if(c.type=='dx10'){const s=g.s[i];if(s&&s.dx&&!g.dxPre)s.dx.port.postMessage({notes:[{t:t,k:'on',n:m|0,v:a},{t:t+Math.max(.03,dur),k:'off',n:m|0}]});return}if(c.type=='sf2'){const v=sfStart(g,i,t,m,a);if(v)v.stop(t+Math.max(.03,dur));return}
+if(c.type=='dx10'){const s=g.s[i];if(s&&s.dx&&!g.dxPre)s.dx.port.postMessage({notes:[{t:t,k:'on',n:m|0,v:a},{t:t+Math.max(.03,dur),k:'off',n:m|0}]});return}if(c.type=='gembass'){const s=g.s[i];if(s&&s.bass)s.bass.port.postMessage({notes:[{t:t,k:'on',n:m|0,v:a},{t:t+Math.max(.03,dur),k:'off',n:m|0}]});return}if(c.type=='sf2'){const v=sfStart(g,i,t,m,a);if(v)v.stop(t+Math.max(.03,dur));return}
 if(c.type=='sample'){if(!bufs[c.id])return;g.last=g.last||{};if(c.self&&g.last[i])try{g.last[i].stop(t)}catch(e){}
   const rate=2**((c.pitch||0)/12),b=bufs[c.id],[s,e]=span(c,b),src=x.createBufferSource(),gn=x.createGain(),d=(e-s)/rate,f=Math.min(.003,d/4);
   src.buffer=c.rv?rev(b):b;src.playbackRate.value=rate;gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(a,t+f);gn.gain.setValueAtTime(a,t+d-f);gn.gain.linearRampToValueAtTime(0,t+d);
@@ -117,6 +122,7 @@ const osc=(type,hz,d,amp)=>{const o=x.createOscillator();o.type=type;o.frequency
 if(c.type=='clap')[0,.012,.026].forEach(o=>noise('bandpass',1300,.12,.8*a,t+o));else osc(c.type,440*Math.pow(2,(m-69)/12),dur+.08,.35*a)}
 function holdVoice(g,i,m,vel){const c=P.ch[i];
 if(c&&c.type=='dx10'){const s=strip(g,i);if(!s.dx)return()=>{};const note=m|0,v=vel!=null?vel:.9,n=s.dx;n.port.postMessage({notes:[{t:g.x.currentTime,k:'on',n:note,v:v}]});let done=0;return()=>{if(done)return;done=1;n.port.postMessage({notes:[{t:g.x.currentTime,k:'off',n:note}]})}}
+if(c&&c.type=='gembass'){const s=strip(g,i);if(!s.bass)return()=>{};const note=m|0,v=vel!=null?vel:.9,n=s.bass;n.port.postMessage({notes:[{t:g.x.currentTime,k:'on',n:note,v:v}]});let done=0;return()=>{if(done)return;done=1;n.port.postMessage({notes:[{t:g.x.currentTime,k:'off',n:note}]})}}
 if(c&&c.type=='x1987'){const n=GemX.node(g.x,strip(g,i),c);if(!n)return()=>{};const note=m|0;GemX.send(n,c,[{t:g.x.currentTime,k:'on',n:note,v:vel!=null?vel:.9}]);return()=>GemX.send(n,c,[{t:g.x.currentTime,k:'off',n:note}])}
 if(c&&c.type=='m1'){const v=SlapM1.voice(g.x,strip(g,i).f,g.x.currentTime,m|0,vel!=null?vel:.9);return()=>v.stop(g.x.currentTime)}
 if(c&&c.type=='sf2'){const v=sfStart(g,i,g.x.currentTime,m,vel!=null?vel:.9);return()=>{if(v)v.stop(g.x.currentTime)}}if(!c||c.type=='sample'||c.type=='clap'||c.type=='audio'){voiceVel(g,i,g.x.currentTime,m,.3,vel);return()=>{}}
