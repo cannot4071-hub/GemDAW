@@ -102,6 +102,7 @@ p{margin:8px;color:#8b9bab}
 .ed select{margin:4px 8px}
 
 .ed.sheet{inset:auto 0 0 0;max-height:62vh;border-top:2px solid #ffb238}
+.ed.fx-full{inset:0;max-height:none;max-width:none;box-sizing:border-box;border:0;border-radius:0}
 
 #pos{font:12px ui-monospace,monospace;color:#ffb238;padding:0 4px;min-width:72px}
 
@@ -364,6 +365,7 @@ html.oled{background:#000}
 
 /* Gem Beat editor */
 .ed.gbw{display:flex;flex-direction:column;gap:6px}
+.ed.gbw>*{flex:none}
 .gbh{display:flex;align-items:center;gap:7px;min-height:32px;padding:2px 4px;border-bottom:1px solid #2c3948;color:#cfe0e8}
 :where(html.oled) .gbh{border-bottom-color:#444}
 .gbi{color:#9be23a;font-size:17px}
@@ -391,6 +393,9 @@ html.oled{background:#000}
 .gbinfo>i{font-style:normal;flex:1;min-width:120px;color:#9be23a}
 .gbsel{display:flex;align-items:center;gap:3px;white-space:nowrap}
 .gbsel select{margin:0;padding:4px 3px;font-size:10px;max-width:105px}
+.ed.gbw>.bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:4px;overflow:visible;white-space:normal;padding:5px;box-sizing:border-box}
+.ed.gbw>.bar button{width:100%;min-width:0;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:6px 4px}
+.gbs button{width:100%;max-width:100%;box-sizing:border-box}
 @media(max-width:760px){.gbm{grid-template-columns:1fr}.gbs{grid-template-columns:repeat(4,minmax(0,1fr));max-height:21vh}.gbc{max-height:44vh}.gbinfo{gap:4px}}
 
 </style>
