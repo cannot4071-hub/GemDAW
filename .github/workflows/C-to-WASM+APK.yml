@@ -157,15 +157,15 @@ jobs:
             -o assets/sample_dsp.wasm native/sample_dsp.c -lm
 
           # MIDI math helpers (standalone WebAssembly module)
-          "$cc" --target=wasm32 --sysroot="$sysroot" \
-            -O3 -fno-math-errno -std=c99 -Wall \
-            -nostartfiles \
+          # Freestanding: the source needs no libc/libm, and plain wasm32 has no sysroot libraries to link.
+          "$cc" --target=wasm32 \
+            -O3 -ffreestanding -fno-builtin -nostdlib \
             -Wl,--no-entry \
             -Wl,--strip-all \
             -Wl,--export-memory \
             -Wl,--initial-memory=131072 \
             -Wl,--max-memory=16777216 \
-            -o assets/gem_midi_math.wasm native/gem_midi_math.c -lm
+            -o assets/gem_midi_math.wasm native/gem_midi_math.c
 
           # Fail the build if any expected WebAssembly asset is missing or empty.
           for wasm in \
