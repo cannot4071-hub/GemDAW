@@ -51,7 +51,7 @@ fn drawHeader(o: *Out, s: *const Ui) i32 {
 }
 fn drawGrid(o: *Out, s: *const Ui, cells: [*]const u8, top: i32) void {
     const u=@max(1,s.u); const rh=26*u; const nw=66*u; const cw=24*u;
-    const count=if(s.sel<0) s.nch else 73;
+    const count: i32 = if (s.sel < 0) s.nch else 73;
     var row: i32=0;
     while(row<count):(row+=1){
         const y=top+row*rh-s.sy;
@@ -72,7 +72,7 @@ fn drawGrid(o: *Out, s: *const Ui, cells: [*]const u8, top: i32) void {
 }
 fn drawDrawer(o: *Out,s:*const Ui,y0:i32,top:bool) i32 {
     const u=@max(1,s.u); const open=if(top) s.top!=0 else s.bottom!=0;
-    const h=if(open) (if(top) 58*u else 66*u) else 17*u;
+    const h: i32 = if (open) (if (top) 58*u else 66*u) else 17*u;
     const y=if(top) y0 else s.h-h;
     r(o,0,y,s.w,h,0xff1b2630); r(o,0,y,s.w,1,edge);
     const label_id: i32 = if(top) 330 else 331;
@@ -91,7 +91,7 @@ fn drawPopup(o:*Out,s:*const Ui,top:i32) void {
     const u=@max(1,s.u); const w=@min(s.w-16*u,620*u); const h=@min(s.h-24*u,420*u);
     const x=@divTrunc(s.w-w,2); const y=@max(top+6*u,@divTrunc(s.h-h,2));
     r(o,0,0,s.w,s.h,0x99000000); r(o,x,y,w,h,0xff18212b); r(o,x,y,w,34*u,0xff0e151d); r(o,x,y,w,1,edge);
-    const title= switch(s.popup){1=>360,2=>361,3=>362,4=>363,5=>364,6=>365,7=>366,8=>367,else=>368};
+    const title: i32 = switch (s.popup) { 1 => 360, 2 => 361, 3 => 362, 4 => 363, 5 => 364, 6 => 365, 7 => 366, 8 => 367, else => 368 };
     label(o,x+12*u,y+8*u,w-64*u,20*u,title); b(o,x+w-40*u,y+4*u,34*u,26*u,369,199,false);
     const bx=x+12*u; var yy=y+44*u; const bw=@min(w-24*u,360*u);
     switch(s.popup){
@@ -135,7 +135,7 @@ export fn ui_build(s:*const Ui,cells:[*]const u8,p:[*]i32,max:i32)i32{
     var content_top=head;
     if(s.tab==0 or s.tab==1){
         const dh=drawDrawer(&o,s,content_top,true); content_top+=dh;
-        const bottom=if(s.bottom!=0) 66*@max(1,s.u) else 17*@max(1,s.u);
+        const bottom: i32 = if (s.bottom != 0) 66*@max(1,s.u) else 17*@max(1,s.u);
         const view_bottom=s.h-bottom;
         if(s.tab==0) drawGrid(&o,s,cells,content_top) else drawGrid(&o,s,cells,content_top);
         _=view_bottom;
@@ -149,7 +149,7 @@ export fn ui_build(s:*const Ui,cells:[*]const u8,p:[*]i32,max:i32)i32{
         const u=@max(1,s.u); const y=head+dh+12*u;
         r(&o,0,s.h-17*u,s.w,17*u,0xff1b2630); r(&o,0,s.h-17*u,s.w,1,edge);
         label(&o,7*u,s.h-15*u,95*u,13*u,331); b(&o,@divTrunc(s.w-72*u,2),s.h-15*u,72*u,13*u,332,131,false);
-        const page: i32 = switch(s.tab){2=>750,3=>751,4=>752,5=>753,6=>754,7=>755,8=>756,else=>757};
+        const page: i32 = switch (s.tab) { 2 => 750, 3 => 751, 4 => 752, 5 => 753, 6 => 754, 7 => 755, 8 => 756, else => 757 };
         label(&o,12*u,y,s.w-24*u,30*u,page);
         if(s.tab==5){ const fw=@divTrunc(s.w-36*u,2); b(&o,12*u,y+42*u,fw,32*u,370,160,false); b(&o,24*u+fw,y+42*u,fw,32*u,371,161,false); b(&o,12*u,y+82*u,fw,32*u,372,162,false); b(&o,24*u+fw,y+82*u,fw,32*u,373,163,false); }
         if(s.tab==6){ b(&o,12*u,y+42*u,220*u,32*u,380,170,false); b(&o,12*u,y+80*u,220*u,32*u,381,171,false); b(&o,12*u,y+118*u,220*u,32*u,382,172,false); }
