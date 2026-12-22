@@ -1388,7 +1388,11 @@ public class Main extends Activity {
         private String[] browserSamples;
         private boolean pageDragging;
 
-        Surface(Context c) { super(c); }
+        Surface(Context c) {
+            super(c);
+            int snap = Main.this.getPreferences(MODE_PRIVATE).getInt("songSnap", 16);
+            songSnap = snap == 16 || snap == 8 || snap == 4 || snap == 1 ? snap : 16;
+        }
 
         private String uiLabel(int id) {
             switch (id) {
@@ -1729,11 +1733,12 @@ public class Main extends Activity {
                         i == songTool || (i == 5 && songZoom <= .46f) || (i == 6 && songZoom >= 2.99f));
                 bx += buttonWidth + gap;
             }
-            String[] actions = {"Add clip", "Duplicate", "Delete", "Split", "Loop", "Import WAV"};
+            String snapLabel = songSnap == 16 ? "Bar" : songSnap == 8 ? "1/2" : songSnap == 4 ? "Beat" : "1/16";
+            String[] actions = {"Add clip", "Duplicate", "Delete", "Loop", "Snap " + snapLabel, "Import WAV"};
             buttonWidth = Math.max(24, Math.min(58, (s[0] - 36) / 6f));
             bx = 8;
             for (int i = 0; i < actions.length; i++) {
-                pageButton(canvas, actions[i], bx, top + 31, buttonWidth, i == 4 && loopEnabled);
+                pageButton(canvas, actions[i], bx, top + 31, buttonWidth, i == 3 && loopEnabled);
                 bx += buttonWidth + gap;
             }
             float rulerY = top + 63, lanesY = rulerY + rulerHeight;
@@ -2064,8 +2069,7 @@ public class Main extends Activity {
                 if (item == 0) addSongClip(lane, at, songSnap);
                 else if (item == 1) duplicateSongClip();
                 else if (item == 2) deleteSongClip();
-                else if (item == 3) splitSongClip(at);
-                else if (item == 4) {
+                else if (item == 3) {
                     loopEnabled = !loopEnabled;
                     try {
                         if (loopEnabled && project.optInt("loopB", 0) <= project.optInt("loopA", 0)) {
@@ -2073,7 +2077,11 @@ public class Main extends Activity {
                         }
                     } catch (JSONException e) { toast("Could not set loop region"); }
                     saveUi();
-                } else if (item == 5) chooseSongWav();
+                } else if (item == 4) {
+                    songSnap = songSnap == 16 ? 8 : songSnap == 8 ? 4 : songSnap == 4 ? 1 : 16;
+                    Main.this.getPreferences(MODE_PRIVATE).edit().putInt("songSnap", songSnap).apply();
+                }
+                else if (item == 5) chooseSongWav();
             }
             invalidate();
         }
