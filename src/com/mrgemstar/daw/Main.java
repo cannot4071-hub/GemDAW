@@ -119,12 +119,7 @@ public class Main extends Activity {
                         final String javascript = "kbNative("
                                 + (action == KeyEvent.ACTION_DOWN)
                                 + ",'" + key + "')";
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                w.evaluateJavascript(javascript, null);
-                            }
-                        });
+                        runOnUiThread(() -> w.evaluateJavascript(javascript, null));
                     }
                     return true;
                 }
@@ -237,6 +232,14 @@ public class Main extends Activity {
         return new File(getCacheDir(), name);
     }
 
+    static void copyStream(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[FILE_COPY_BUFFER_SIZE];
+        int bytesRead;
+        while ((bytesRead = input.read(buffer)) > 0) {
+            output.write(buffer, 0, bytesRead);
+        }
+    }
+
     // Imported files arrive in chunks, then get decoded to WAV by the phone's codecs.
     @JavascriptInterface
     public String angleInfo() {
@@ -319,27 +322,19 @@ public class Main extends Activity {
 
     @JavascriptInterface
     public void restart() {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                    startActivity(intent);
-                } catch (Exception ignored) {
-                    // Finish the current task even if the launch intent cannot be resolved.
-                }
-
-                finishAffinity();
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                android.os.Process.killProcess(android.os.Process.myPid());
-                            }
-                        },
-                        300);
+        runOnUiThread(() -> {
+            try {
+                Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(intent);
+            } catch (Exception ignored) {
+                // Finish the current task even if the launch intent cannot be resolved.
             }
+
+            finishAffinity();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    () -> android.os.Process.killProcess(android.os.Process.myPid()),
+                    300);
         });
     }
 
@@ -730,16 +725,9 @@ public class Main extends Activity {
         if (requestCode == REQUEST_SAVE_FILE && fromFile) {
             fromFile = false;
             if (uri != null) {
-                try {
-                    InputStream input = new FileInputStream(cache(CACHE_SAVE_OUT));
-                    OutputStream output = getContentResolver().openOutputStream(uri);
-                    byte[] buffer = new byte[FILE_COPY_BUFFER_SIZE];
-                    int bytesRead;
-                    while ((bytesRead = input.read(buffer)) > 0) {
-                        output.write(buffer, 0, bytesRead);
-                    }
-                    output.close();
-                    input.close();
+                try (InputStream input = new FileInputStream(cache(CACHE_SAVE_OUT));
+                     OutputStream output = getContentResolver().openOutputStream(uri)) {
+                    copyStream(input, output);
                     Toast.makeText(this, "Saved", 0).show();
                 } catch (IOException exception) {
                     Toast.makeText(this, "Could not save. Try another folder.", 1).show();
@@ -747,10 +735,8 @@ public class Main extends Activity {
             }
             cache(CACHE_SAVE_OUT).delete();
         } else if (requestCode == REQUEST_SAVE_FILE && uri != null && pending != null) {
-            try {
-                OutputStream output = getContentResolver().openOutputStream(uri);
+            try (OutputStream output = getContentResolver().openOutputStream(uri)) {
                 output.write(pending);
-                output.close();
                 Toast.makeText(this, "Saved", 0).show();
             } catch (IOException exception) {
                 Toast.makeText(this, "Could not save. Try another folder.", 1).show();

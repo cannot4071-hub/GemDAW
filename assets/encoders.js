@@ -2,11 +2,36 @@
 (function(root){
 const P2=[];for(let i=0;i<=40;i++)P2.push(Math.pow(2,i));
 const tick=()=>new Promise(r=>setTimeout(r,0));
+let nativeWav=null;
+(async()=>{
+  try{
+    const r=await fetch('wav_encoder.wasm');
+    if(!r.ok)return;
+    const m=await WebAssembly.compile(await r.arrayBuffer());
+    const i=await WebAssembly.instantiate(m,{});
+    nativeWav=i.exports;
+  }catch(e){}
+})();
 // float [-1,1] -> integer with optional TPDF dither
 function q(x,bits,dither){const m=P2[bits-1];let v=x*m;if(dither)v+=Math.random()-Math.random();v=Math.round(v);return v>m-1?m-1:v<-m?-m:v}
 
 // fmt: {bits:8|16|24|32, float:bool}. chs: array of Float32Array. Returns Uint8Array
 function wav(chs,sr,fmt,dither){
+  if(nativeWav&&nativeWav.alloc&&nativeWav.free&&nativeWav.wav_size&&nativeWav.wav_encode&&nativeWav.memory){
+    const nc=chs.length,n=chs[0].length,bits=fmt.bits,floating=!!fmt.float;
+    const size=nativeWav.wav_size(n,nc,bits,floating?1:0);
+    if(size>0){
+      const ip=nativeWav.alloc(n*nc*4),op=nativeWav.alloc(size);
+      if(ip&&op){
+        try{
+          const interleaved=new Float32Array(nativeWav.memory.buffer,ip,n*nc);
+          for(let i=0;i<n;i++)for(let c=0;c<nc;c++)interleaved[i*nc+c]=chs[c][i];
+          const got=nativeWav.wav_encode(ip,n,nc,sr,bits,floating?1:0,dither?1:0,op);
+          if(got>0)return Uint8Array.from(new Uint8Array(nativeWav.memory.buffer,op,got));
+        }finally{nativeWav.free(ip);nativeWav.free(op)}
+      }
+    }
+  }
   const nc=chs.length,n=chs[0].length,bits=fmt.bits,bps=bits/8,flt=!!fmt.float,dl=n*nc*bps,hl=flt?58:44,u=new Uint8Array(hl+dl),v=new DataView(u.buffer);
   const s=(p,t)=>{for(let i=0;i<t.length;i++)u[p+i]=t.charCodeAt(i)};
   s(0,'RIFF');v.setUint32(4,hl-8+dl,true);s(8,'WAVE');s(12,'fmt ');
