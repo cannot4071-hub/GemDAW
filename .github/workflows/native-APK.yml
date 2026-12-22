@@ -20,15 +20,23 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.13.0
-      - run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Install Android toolchain
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Build and sign
         env:
           KEY_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           GEMDAW_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           GEMDAW_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           GEMDAW_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
         run: |
+          set -euo pipefail
+          : "${KEY_B64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
+          : "${GEMDAW_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD secret}"
+          : "${GEMDAW_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS secret}"
+          : "${GEMDAW_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD secret}"
           printf '%s' "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/release.p12"
+          test -s "$RUNNER_TEMP/release.p12"
           export GEMDAW_KEYSTORE="$RUNNER_TEMP/release.p12"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
