@@ -1990,9 +1990,9 @@ public class Main extends Activity {
                         JSONObject erase = songClipAt(x, y);
                         if (erase != null) { songDragClip = erase; removeSongClip(erase); }
                     } else if (pageTouchMode == 5) {
-                        s[3] = Math.max(0, Math.min(songBars() * 52 * songZoom,
+                        s[3] = Math.max(0, Math.min(Math.round(songBars() * 52 * songZoom),
                                 s[3] + Math.round(pageLastX - x)));
-                        s[4] = Math.max(0, Math.min(Math.max(0, songLaneCount() * 38 - (pageBottom() - lanesY)),
+                        s[4] = Math.max(0, Math.min(Math.max(0, Math.round(songLaneCount() * 38 - (pageBottom() - lanesY))),
                                 s[4] + Math.round(pageLastY - y)));
                     } else if (pageTouchMode == 7 || pageTouchMode == 8 || pageTouchMode == 4) {
                         if (songDragClip != null) {
@@ -2117,7 +2117,7 @@ public class Main extends Activity {
             if (action == MotionEvent.ACTION_MOVE) {
                 if (!pageDragging && Math.hypot(x - pageDownX, y - pageDownY) > 8) pageDragging = true;
                 if (pageDragging && pageTouchMode == 0) s[4] = Math.max(0, Math.min(
-                        Math.max(0, project.optJSONArray("ch").length() * 58 - (pageBottom() - top)),
+                        Math.max(0, Math.round(project.optJSONArray("ch").length() * 58 - (pageBottom() - top))),
                         s[4] + Math.round(pageLastY - y)));
                 else if (pageTouchMode == 1 || pageTouchMode == 2) updateMixValue(x, y);
                 pageLastY = y; invalidate(); return true;
