@@ -6,7 +6,7 @@
 #define NCH 64
 #define NST 512
 #define NV 64
-typedef struct { int w,h,u,sx,sy,nch,steps,cur,playing,bpm10,sel; } Ui;
+typedef struct { int w,h,u,sx,sy,nch,steps,cur,playing,bpm10,sel,tab,top,bottom,velocity,popup,oled,zoom,scroll,swing,pat,track; } Ui;
 int ui_build(const Ui*, const unsigned char*, int*, int);
 int ui_hit(const Ui*, int, int);
 static struct { float *d; int n; double rate; float vol; int wave; } ch[NCH];
@@ -80,7 +80,7 @@ J(jint,nRender)(JNIEnv *e, jclass k, jshortArray a, jint bpm10, jint swing, jint
     return shown;
 }
 J(jint,nBuild)(JNIEnv *e, jclass k, jintArray s, jintArray o) {
-    Ui u; (*e)->GetIntArrayRegion(e, s, 0, 11, (jint*)&u);
+    Ui u; (*e)->GetIntArrayRegion(e, s, 0, 22, (jint*)&u);
     memset(cells, 0, sizeof cells);
     for (int i = 0; i < nev; i++) {
         int *q = ev + i*5;
@@ -94,6 +94,6 @@ J(jint,nBuild)(JNIEnv *e, jclass k, jintArray s, jintArray o) {
     return n;
 }
 J(jint,nHit)(JNIEnv *e, jclass k, jintArray s, jint x, jint y) {
-    Ui u; (*e)->GetIntArrayRegion(e, s, 0, 11, (jint*)&u);
+    Ui u; (*e)->GetIntArrayRegion(e, s, 0, 22, (jint*)&u);
     return ui_hit(&u, x, y);
 }
