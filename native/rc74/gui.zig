@@ -75,7 +75,7 @@ fn drawDrawer(o: *Out,s:*const Ui,y0:i32,top:bool) i32 {
     const h=if(open) (if(top) 58*u else 66*u) else 17*u;
     const y=if(top) y0 else s.h-h;
     r(o,0,y,s.w,h,0xff1b2630); r(o,0,y,s.w,1,edge);
-    const label_id=if(top) 330 else 331;
+    const label_id: i32 = if(top) 330 else 331;
     label(o,7*u,y+2*u,95*u,13*u,label_id);
     b(o,@divTrunc(s.w-72*u,2),y+2*u,72*u,13*u,332,if(top) 130 else 131,false);
     if(open){
@@ -149,7 +149,7 @@ export fn ui_build(s:*const Ui,cells:[*]const u8,p:[*]i32,max:i32)i32{
         const u=@max(1,s.u); const y=head+dh+12*u;
         r(&o,0,s.h-17*u,s.w,17*u,0xff1b2630); r(&o,0,s.h-17*u,s.w,1,edge);
         label(&o,7*u,s.h-15*u,95*u,13*u,331); b(&o,@divTrunc(s.w-72*u,2),s.h-15*u,72*u,13*u,332,131,false);
-        const page=switch(s.tab){2=>750,3=>751,4=>752,5=>753,6=>754,7=>755,8=>756,else=>757};
+        const page: i32 = switch(s.tab){2=>750,3=>751,4=>752,5=>753,6=>754,7=>755,8=>756,else=>757};
         label(&o,12*u,y,s.w-24*u,30*u,page);
         if(s.tab==5){ const fw=@divTrunc(s.w-36*u,2); b(&o,12*u,y+42*u,fw,32*u,370,160,false); b(&o,24*u+fw,y+42*u,fw,32*u,371,161,false); b(&o,12*u,y+82*u,fw,32*u,372,162,false); b(&o,24*u+fw,y+82*u,fw,32*u,373,163,false); }
         if(s.tab==6){ b(&o,12*u,y+42*u,220*u,32*u,380,170,false); b(&o,12*u,y+80*u,220*u,32*u,381,171,false); b(&o,12*u,y+118*u,220*u,32*u,382,172,false); }
