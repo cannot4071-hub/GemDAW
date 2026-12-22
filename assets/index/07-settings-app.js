@@ -6,9 +6,9 @@ function gdZoom(z){gz=Math.max(.6,Math.min(1.8,Math.round(z*20)/20));try{localSt
   m.content=gz==1?'width=device-width,initial-scale=1,user-scalable=no':'width='+w+',initial-scale='+gz+',minimum-scale='+gz+',maximum-scale='+gz+',user-scalable=no'}
 gdZoom(gz);
 // Accessibility lives inside Settings; preferences persist across sessions.
-const ACCESS_KEY='gemdaw.rc73.accessibility';
+const ACCESS_KEY='gemdaw.accessibility';
 let accessPrefs={scale:1,focus:true,contrast:false,motion:false};
-try{accessPrefs=Object.assign(accessPrefs,JSON.parse(localStorage.getItem(ACCESS_KEY)||'{}'))}catch(e){}
+try{let saved=localStorage.getItem(ACCESS_KEY),legacyKey='';if(!saved)for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key&&/^gemdaw\.rc\d+\.accessibility$/.test(key)){legacyKey=key;saved=localStorage.getItem(key);break}}accessPrefs=Object.assign(accessPrefs,JSON.parse(saved||'{}'));if(saved&&!localStorage.getItem(ACCESS_KEY)){localStorage.setItem(ACCESS_KEY,saved);if(legacyKey)localStorage.removeItem(legacyKey)}}catch(e){}
 const accessStyle=el('style');accessStyle.textContent='html.gux-contrast{filter:contrast(1.18)}html.gux-focus-visible :focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}html.gux-reduced *{scroll-behavior:auto!important;animation-duration:.001ms!important;transition-duration:.001ms!important}body{font-size:calc(11px * var(--gux-scale,1))}:where(html.oled) .sw{background:#111;border:1px solid #444}:where(html.oled) .sw.on{background:#ffb238;border-color:#ffb238}';document.head.append(accessStyle);
 function applyAccessibility(){document.documentElement.style.setProperty('--gux-scale',String(accessPrefs.scale));document.documentElement.classList.toggle('gux-contrast',!!accessPrefs.contrast);document.documentElement.classList.toggle('gux-focus-visible',!!accessPrefs.focus);document.documentElement.classList.toggle('gux-reduced',!!accessPrefs.motion)}
 function saveAccessibility(){try{localStorage.setItem(ACCESS_KEY,JSON.stringify(accessPrefs))}catch(e){}applyAccessibility()}

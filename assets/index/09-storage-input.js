@@ -1,4 +1,4 @@
-try{localStorage.removeItem('gemdaw.rc73.recovery.v1');localStorage.removeItem('gemdaw.rc73.recovery.meta')}catch(e){}
+try{for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key&&/^gemdaw\.rc\d+\.recovery\.(v1|meta)$/.test(key))localStorage.removeItem(key)}}catch(e){}
 let db;const rq=indexedDB.open('GemDAW',1);rq.onupgradeneeded=()=>rq.result.createObjectStore('s');
 rq.onsuccess=()=>{db=rq.result;const g=db.transaction('s').objectStore('s').get('p');g.onsuccess=()=>{if(g.result){P=upgrade(g.result);decode();render()}setInterval(()=>{if(dirty){dirty=0;db.transaction('s','readwrite').objectStore('s').put(P,'p')}},1500)}};
 render();loadKit();

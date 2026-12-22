@@ -1,4 +1,4 @@
-/* GEMMIE DX10 - compact eight-voice two-operator FM synthesizer (GemDAW 1.0.0.0-rc31).
+/* GEMMIE DX10 - compact eight-voice two-operator FM synthesizer.
  *
  * Clean-room design inspired by the *idea* of Fruity DX10. Every mapping below (ratios, curves, envelope
  * shapes) is this plugin's own design choice, not a claim about the original's undocumented behaviour.

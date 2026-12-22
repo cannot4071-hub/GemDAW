@@ -1,4 +1,4 @@
-/* RC73 native MIDI helper bridge. Musical editing maths is handled by the small C/WASM module. */
+/* Native MIDI helper bridge. Musical editing maths is handled by the small C/WASM module. */
 (()=>{
  let midiExports=null,midiPromise=null;
  async function loadMidi(){if(midiExports)return midiExports;if(!midiPromise)midiPromise=fetch('gem_midi_math.wasm').then(r=>{if(!r.ok)throw new Error('Could not load gem_midi_math.wasm');return r.arrayBuffer()}).then(b=>WebAssembly.instantiate(b,{})).then(x=>(midiExports=x.instance.exports));return midiPromise}

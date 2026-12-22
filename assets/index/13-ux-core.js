@@ -1,4 +1,4 @@
-/* RC73 shared interaction layer: compact panels, keyboard-safe inputs and non-blocking notices. */
+/* Shared interaction layer: compact panels, keyboard-safe inputs and non-blocking notices. */
 (()=>{
   if(window.GemUX)return;
   const style=document.createElement('style');
@@ -42,7 +42,7 @@
   document.head.append(style);
   const toastWrap=document.createElement('div');toastWrap.className='gux-toast-wrap';document.body.append(toastWrap);
   const btn=(label,fn,opt={})=>{const b=document.createElement('button');b.className='gux-btn'+(opt.primary?' primary':'')+(opt.danger?' danger':'');b.type='button';b.textContent=label;if(opt.title)b.title=opt.title;if(opt.disabled)b.disabled=true;b.addEventListener('click',fn);return b};
-  const tabButton=(label,fn,opt={})=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(opt.title)b.title=opt.title;b.dataset.rc73='1';b.addEventListener('click',fn);return b};
+  const tabButton=(label,fn,opt={})=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(opt.title)b.title=opt.title;b.dataset.gemTab='1';b.addEventListener('click',fn);return b};
   const section=(title)=>{const s=document.createElement('section');s.className='gux-section';if(title){const h=document.createElement('h3');h.textContent=title;s.append(h)}return s};
   const row=()=>{const r=document.createElement('div');r.className='gux-row';return r};
   const text=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e};

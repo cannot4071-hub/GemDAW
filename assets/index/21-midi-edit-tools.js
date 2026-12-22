@@ -1,4 +1,4 @@
-/* RC73 focused MIDI utilities: strength-based quantize, duplicate cleanup, legato and scale correction. */
+/* Focused MIDI utilities: strength-based quantize, duplicate cleanup, legato and scale correction. */
 (()=>{
  const grids=[['1/4 beat',4],['1/8 beat',2],['1/16 beat',1],['1/32 beat',.5]];
  function scaleMask(){const sc=SCALES[P.st];if(!sc)return 4095;return sc.reduce((m,n)=>m|(1<<n),0)}

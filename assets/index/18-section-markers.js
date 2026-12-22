@@ -1,4 +1,4 @@
-/* RC73 arrangement markers: named song positions with jump, rename and delete actions. */
+/* Arrangement markers: named song positions with jump, rename and delete actions. */
 (()=>{
  const list=()=>Array.isArray(P.markers)?P.markers:(P.markers=[]);
  const stepNow=()=>Math.max(0,Math.round((typeof cue==='number'?cue:0)));

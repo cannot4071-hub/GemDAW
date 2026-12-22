@@ -22,9 +22,9 @@ function delCh(i){stop();snap();const id=P.ch[i].id;P.pats=P.pats.map(p=>{const 
 const pbs={};let prepP=null,prepAgain=0,bz=null;
 function busy(on){if(!bz){bz=el('div','','Processing audio…');bz.style.cssText='position:fixed;right:8px;bottom:8px;z-index:20;background:#ffb238;color:#12171c;padding:6px 10px;border-radius:6px;font-size:12px';bz.hidden=true;document.body.append(bz)}bz.hidden=!on}
 const audKey=c=>{const b=c&&c.type=='audio'&&bufs[c.id];if(!b)return null;const st=c.stretch&&c.otempo>0?1:0,pit=c.pit||0;if(!st&&!pit)return null;return[c.id,c.s||0,c.e==null?'':c.e,c.bars,pit,st,st?P.bpm:0].join('|')};
-// While a new version is processing, reuse the previous one; a stretch clip with none yet stays silent (null) rather than playing at a forced speed.
+// A stretched clip with no matching prepared buffer stays silent rather than playing at a stale or forced speed.
 const pbad={};
-const abuf=(ch,b)=>{const k=audKey(ch),q=k&&pbs[ch.id];if(q)return[q.b,0,q.b.duration];if(k&&ch.stretch&&ch.otempo>0&&!pbad[k])return null;return[b,...span(ch,b)]};
+const abuf=(ch,b)=>{const k=audKey(ch),q=k&&pbs[ch.id];if(q&&q.key==k)return[q.b,0,q.b.duration];if(k&&ch.stretch&&ch.otempo>0&&!pbad[k])return null;return[b,...span(ch,b)]};
 const auChans=(c,b)=>{const[s,e]=span(c,b),sr=b.sampleRate,i0=Math.floor(s*sr),i1=Math.max(i0+16,Math.min(b.length,Math.floor(e*sr))),o=[];for(let k=0;k<b.numberOfChannels;k++)o.push(b.getChannelData(k).subarray(i0,i1));return[o,sr,(i1-i0)/sr]};
 function audPrep(){if(!ac)return Promise.resolve();if(prepP){prepAgain=1;return prepP}
   prepP=(async()=>{try{do{prepAgain=0;for(const c of[...P.ch]){const k=audKey(c);if(!k){delete pbs[c.id];continue}if(pbad[k]||pbs[c.id]&&pbs[c.id].key==k)continue;
