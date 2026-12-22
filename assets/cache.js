@@ -1,4 +1,4 @@
-// Render cache (rc44). Each (pattern, channel) is rendered once, offline and DRY (before the mixer strip),
+// Render cache. Each (pattern, channel) is rendered once, offline and DRY (before the mixer strip),
 // then played back as one buffer instead of building oscillators/filters for every note.
 // The mixer (volume, pan, EQ, compressor, reverb, chorus) stays live because the buffer feeds the normal strip.
 // Cold renders use compact 24-bit PCM from the native codec; the JS deflate path remains the fallback.

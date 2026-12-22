@@ -1,4 +1,4 @@
-/* GemDAW RC73 deterministic MIDI editing math; UI retains ownership of note data. */
+/* GemDAW deterministic MIDI editing math; UI retains ownership of note data. */
 #define EXPORT(n) __attribute__((export_name(n)))
 static unsigned int rng=0x6d2b79f5u;
 static float clampf(float x,float a,float b){return x<a?a:(x>b?b:x);}

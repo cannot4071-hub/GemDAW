@@ -1,4 +1,4 @@
-/* RC73 track manager: track organisation and group actions. Browser remains the add-instrument workspace. */
+/* Track manager: track organisation and group actions. Browser remains the add-instrument workspace. */
 (()=>{
  const groups=()=>[...new Set(P.ch.map(c=>c.group).filter(Boolean))].sort();
  const browserPlugins=[
