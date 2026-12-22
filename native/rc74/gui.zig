@@ -8,9 +8,9 @@ const Ui = extern struct {
 };
 const Out = struct {
     p: [*]i32, max: usize, n: usize = 0,
-    fn rect(o: *Out, x: i32, y: i32, w: i32, h: i32, c: u32, action: i32, label: i32) void {
+    fn rect(o: *Out, x: i32, y: i32, w: i32, h: i32, c: u32, action: i32, label_id: i32) void {
         if (o.n + 7 > o.max) return;
-        for ([_]i32{ x, y, w, h, @bitCast(c), action, label }, 0..) |v, i| o.p[o.n + i] = v;
+        for ([_]i32{ x, y, w, h, @bitCast(c), action, label_id }, 0..) |v, i| o.p[o.n + i] = v;
         o.n += 7;
     }
 };
@@ -24,8 +24,8 @@ const red: u32 = 0xffff6b5e;
 const cols = [_]u32{ 0xffff6b5e, 0xffffb238, 0xffe9e05a, 0xff7ad97a, 0xff4fd1c5, 0xff62a8ff, 0xffb48cff, 0xffff7ec0 };
 
 fn r(o: *Out, x: i32, y: i32, w: i32, h: i32, c: u32) void { o.rect(x,y,w,h,c,-1,-1); }
-fn b(o: *Out, x: i32, y: i32, w: i32, h: i32, label: i32, action: i32, active: bool) void {
-    o.rect(x,y,w,h,if(active) accent else button,action,label);
+fn b(o: *Out, x: i32, y: i32, w: i32, h: i32, label_id: i32, action: i32, active: bool) void {
+    o.rect(x,y,w,h,if(active) accent else button,action,label_id);
 }
 fn label(o: *Out, x: i32, y: i32, w: i32, h: i32, id: i32) void { o.rect(x,y,w,h,bg,-1,id); }
 fn textColour(o: *Out, x: i32, y: i32, w: i32, h: i32, id: i32) void { o.rect(x,y,w,h,panel,-1,id); }
@@ -99,7 +99,8 @@ fn drawPopup(o:*Out,s:*const Ui,top:i32) void {
             b(o,bx,yy,bw,32*u,370,160,false); yy+=38*u;
             b(o,bx,yy,bw,32*u,371,161,false); yy+=38*u;
             b(o,bx,yy,bw,32*u,372,162,false); yy+=38*u;
-            b(o,bx,yy,bw,32*u,373,163,false);
+            b(o,bx,yy,bw,32*u,373,163,false); yy+=38*u;
+            b(o,bx,yy,bw,32*u,375,164,false);
             label(o,bx,yy+44*u,bw,34*u,374);
         },
         2=>{ // Settings
@@ -107,8 +108,20 @@ fn drawPopup(o:*Out,s:*const Ui,top:i32) void {
             for(ids,0..) |id,i| { b(o,bx,yy,bw,34*u,id,acts[i],false); yy+=40*u; }
         },
         3=>{label(o,bx,yy,bw,40*u,390); b(o,bx,yy+52*u,90*u,30*u,391,199,true);},
-        4=>{b(o,bx,yy,bw,30*u,600,180,false); yy+=38*u; b(o,bx,yy,bw,30*u,601,181,false); yy+=38*u; b(o,bx,yy,bw,30*u,602,182,false);},
-        5=>{b(o,bx,yy,bw,30*u,710,190,false); yy+=38*u; label(o,bx,yy,bw,40*u,711);},
+        4=>{
+            b(o,bx,yy,bw,30*u,600,180,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,601,181,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,602,182,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,603,183,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,604,184,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,605,185,false);
+        },
+        5=>{
+            b(o,bx,yy,bw,30*u,710,190,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,712,193,false); yy+=36*u;
+            b(o,bx,yy,bw,30*u,713,194,false); yy+=36*u;
+            label(o,bx,yy,bw,40*u,711);
+        },
         6=>{b(o,bx,yy,bw,30*u,720,191,false); yy+=38*u; b(o,bx,yy,bw,30*u,721,192,false);},
         7=>{b(o,bx,yy,bw,30*u,730,162,false); yy+=38*u; label(o,bx,yy,bw,40*u,731);},
         8=>{label(o,bx,yy,bw,40*u,740); b(o,bx,yy+52*u,90*u,30*u,741,163,true); b(o,bx+100*u,yy+52*u,90*u,30*u,742,199,false);},
@@ -153,11 +166,18 @@ export fn ui_hit(s:*const Ui,x:i32,y:i32)i32{
         if(x<px or x>px+w or y<py or y>py+h)return -1;
         if(x>px+w-48*u and y<py+36*u)return 199;
         const yy=py+44*u; const bx=px+12*u;
-        if(s.popup==1){if(y>=yy and y<yy+32*u)return 160;if(y>=yy+38*u and y<yy+70*u)return 161;if(y>=yy+76*u and y<yy+108*u)return 162;if(y>=yy+114*u and y<yy+146*u)return 163;}
+        if(s.popup==1){if(y>=yy and y<yy+32*u)return 160;if(y>=yy+38*u and y<yy+70*u)return 161;if(y>=yy+76*u and y<yy+108*u)return 162;if(y>=yy+114*u and y<yy+146*u)return 163;if(y>=yy+152*u and y<yy+184*u)return 164;}
         if(s.popup==2){if(y>=yy and y<yy+200*u)return 170+@divTrunc(y-yy,40*u);}
         if(s.popup==3)return 199;
-        if(s.popup==4){if(y>=yy and y<yy+30*u)return 180;if(y>=yy+38*u and y<yy+68*u)return 181;if(y>=yy+76*u and y<yy+106*u)return 182;}
-        if(s.popup==5 and y>=yy and y<yy+30*u)return 190;
+        if(s.popup==4){
+            if(y>=yy and y<yy+30*u)return 180;
+            if(y>=yy+36*u and y<yy+66*u)return 181;
+            if(y>=yy+72*u and y<yy+102*u)return 182;
+            if(y>=yy+108*u and y<yy+138*u)return 183;
+            if(y>=yy+144*u and y<yy+174*u)return 184;
+            if(y>=yy+180*u and y<yy+210*u)return 185;
+        }
+        if(s.popup==5){if(y>=yy and y<yy+30*u)return 190;if(y>=yy+36*u and y<yy+66*u)return 193;if(y>=yy+72*u and y<yy+102*u)return 194;}
         if(s.popup==6){if(y>=yy and y<yy+30*u)return 191;if(y>=yy+38*u and y<yy+68*u)return 192;}
         if(s.popup==7 and y>=yy and y<yy+30*u)return 162;
         if(s.popup==8){if(y>=yy+52*u and x<bx+95*u)return 163;if(y>=yy+52*u)return 199;}
