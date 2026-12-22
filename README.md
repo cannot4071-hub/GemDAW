@@ -17,6 +17,10 @@ GemDAW is an Android DAW-like app for creating beats, arranging patterns, and cr
 
 > **Project version**: 1.0.0.0-rc73
 
+## Native rc74 port status
+
+The WebView-free native build currently supports beat and note editing, project/MIDI import, project save, built-in sample and basic oscillator tracks, per-track volume/mute, and current-pattern WAV export. Song arrangement, mixer inserts/master effects, SoundFont/plugin instruments, and the other audio export formats still need to be ported before this build has feature parity with the main app.
+
 ## Features
 
 ### Make beats (Beat tab)

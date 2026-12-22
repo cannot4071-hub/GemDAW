@@ -9,10 +9,12 @@ import android.content.ClipboardManager;
 import android.graphics.*;
 import android.media.*;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.Toast;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.text.InputType;
 import org.json.*;
 import java.io.*;
@@ -40,6 +42,7 @@ public class Main extends Activity {
     private volatile boolean playing;
     private Thread audio;
     private View view;
+    private FrameLayout content;
     private long lastTap;
 
     @Override
@@ -52,7 +55,41 @@ public class Main extends Activity {
         s[14] = prefs.getInt("velocity", 1); s[16] = prefs.getInt("oled", 0); s[21] = 0;
         s[17] = prefs.getInt("zoom", 100); s[18] = prefs.getInt("latency", 0);
         view = new Surface(this);
-        setContentView(view);
+        content = new FrameLayout(this);
+        content.setBackgroundColor(0xff0d1319);
+        content.addView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        content.setOnApplyWindowInsetsListener((container, insets) -> {
+            int top, right, bottom, left;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars()
+                                | android.view.WindowInsets.Type.displayCutout());
+                top = safe.top; right = safe.right; bottom = safe.bottom; left = safe.left;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+                left = insets.getSystemWindowInsetLeft();
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+            if (lp.leftMargin != left || lp.topMargin != top
+                    || lp.rightMargin != right || lp.bottomMargin != bottom) {
+                lp.setMargins(left, top, right, bottom);
+                view.setLayoutParams(lp);
+            }
+            return insets;
+        });
+        getWindow().setStatusBarColor(0xff0d1319);
+        getWindow().setNavigationBarColor(0xff0d1319);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+        setContentView(content);
+        content.requestApplyInsets();
         try {
             File f = new File(getFilesDir(), "rc74.json");
             load(f.exists() ? new JSONObject(text(new FileInputStream(f))) : fresh());
@@ -289,6 +326,163 @@ public class Main extends Activity {
         boolean muted = !channel.optBoolean("mute", false);
         channel.put("mute", muted); sync(); view.invalidate();
         toast((muted ? "Muted " : "Unmuted ") + channel.optString("name", "track"));
+    }
+
+    private void browseSamples() {
+        try {
+            if (s[5] >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+            ArrayList<String> files = new ArrayList<>();
+            String[] assets = getAssets().list("samples");
+            if (assets == null) { toast("No built-in sample folder is available"); return; }
+            for (String file : assets) {
+                if (file != null && file.toLowerCase(java.util.Locale.US).endsWith(".wav"))
+                    files.add(file.substring(0, file.length() - 4));
+            }
+            Collections.sort(files, String.CASE_INSENSITIVE_ORDER);
+            if (files.isEmpty()) { toast("No built-in WAV samples are available"); return; }
+            String[] names = files.toArray(new String[0]);
+            new AlertDialog.Builder(this).setTitle("Add built-in sample")
+                    .setItems(names, (d, which) -> {
+                        try {
+                            synchronized (lock) {
+                                JSONArray ch = project.getJSONArray("ch");
+                                if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+                                String name = names[which];
+                                ch.put(new JSONObject().put("name", name).put("type", "sample")
+                                        .put("file", name).put("vol", .8).put("gain", 1)
+                                        .put("mute", false).put("solo", false));
+                                s[5] = ch.length();
+                                s[21] = ch.length() - 1;
+                                sample(s[21], name);
+                                sync();
+                            }
+                            view.invalidate();
+                            toast("Added " + names[which]);
+                        } catch (Exception e) { toast("Could not add sample: " + e.getMessage()); }
+                    }).show();
+        } catch (IOException e) {
+            toast("Could not open built-in samples: " + e.getMessage());
+        }
+    }
+
+    private void browseInstruments() {
+        if (s[5] >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+        String[] types = {"Sawtooth", "Square", "Triangle", "Sine"};
+        new AlertDialog.Builder(this).setTitle("Add built-in instrument")
+                .setItems(types, (d, which) -> {
+                    try {
+                        synchronized (lock) {
+                            JSONArray ch = project.getJSONArray("ch");
+                            if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+                            String[] waves = {"sawtooth", "square", "triangle", "sine"};
+                            ch.put(new JSONObject().put("name", types[which]).put("type", waves[which])
+                                    .put("base", 60).put("vol", .5).put("gain", 1)
+                                    .put("mute", false).put("solo", false));
+                            s[5] = ch.length();
+                            s[21] = ch.length() - 1;
+                            sync();
+                        }
+                        view.invalidate();
+                        toast("Added " + types[which]);
+                    } catch (Exception e) { toast("Could not add instrument: " + e.getMessage()); }
+                }).show();
+    }
+
+    private void adjustTrackVolume(int direction) throws JSONException {
+        JSONArray ch = project.getJSONArray("ch");
+        if (ch.length() == 0) return;
+        int index = Math.max(0, Math.min(s[21], ch.length() - 1));
+        JSONObject channel = ch.optJSONObject(index);
+        if (channel == null) return;
+        double volume = Math.max(0, Math.min(4, channel.optDouble("vol", .8) + direction * .1));
+        channel.put("vol", Math.round(volume * 100.0) / 100.0);
+        sync();
+        view.invalidate();
+    }
+
+    private void setPatternLength() {
+        EditText length = new EditText(this);
+        length.setInputType(InputType.TYPE_CLASS_NUMBER);
+        length.setText(String.valueOf(s[6]));
+        new AlertDialog.Builder(this).setTitle("Pattern length (1–512 steps)").setView(length)
+                .setNegativeButton("Cancel", null).setPositiveButton("Set", (d, w) -> {
+                    try {
+                        int value = Integer.parseInt(length.getText().toString());
+                        value = Math.max(1, Math.min(512, value));
+                        JSONArray lens = project.optJSONArray("lens");
+                        if (lens == null) { lens = new JSONArray(); project.put("lens", lens); }
+                        while (lens.length() < project.getJSONArray("pats").length()) lens.put(16);
+                        lens.put(pat, value);
+                        sync();
+                        view.invalidate();
+                    } catch (Exception e) { toast("Enter a pattern length from 1 to 512"); }
+                }).show();
+    }
+
+    private void chooseWavExport() {
+        s[15] = 0;
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/wav")
+                .putExtra(Intent.EXTRA_TITLE, "pattern-" + (pat + 1) + ".wav");
+        startActivityForResult(create, 5);
+    }
+
+    private static void writeLe(OutputStream out, long value, int bytes) throws IOException {
+        for (int i = 0; i < bytes; i++) out.write((int) (value >>> (8 * i)) & 255);
+    }
+
+    private static void writeWavHeader(OutputStream out, long frames) throws IOException {
+        long dataSize = frames * 2;
+        out.write(new byte[]{'R','I','F','F'});
+        writeLe(out, 36 + dataSize, 4);
+        out.write(new byte[]{'W','A','V','E','f','m','t',' '});
+        writeLe(out, 16, 4);
+        writeLe(out, 1, 2);
+        writeLe(out, 1, 2);
+        writeLe(out, 44100, 4);
+        writeLe(out, 88200, 4);
+        writeLe(out, 2, 2);
+        writeLe(out, 16, 2);
+        out.write(new byte[]{'d','a','t','a'});
+        writeLe(out, dataSize, 4);
+    }
+
+    private void exportPatternWav(Uri uri) {
+        halt();
+        final int steps = Math.max(1, Math.min(512, s[6]));
+        final int bpm10 = s[9];
+        final int swing = s[19];
+        double samplesPerStep = 44100.0 * 150.0 / bpm10;
+        double swingAdjustment = steps % 2 == 0 ? 0 : samplesPerStep * swing / 100.0;
+        final long frames = (long) Math.ceil(steps * samplesPerStep + swingAdjustment);
+        new Thread(() -> {
+            try (OutputStream raw = getContentResolver().openOutputStream(uri, "wt")) {
+                if (raw == null) throw new IOException("Could not open the selected file");
+                BufferedOutputStream out = new BufferedOutputStream(raw);
+                writeWavHeader(out, frames);
+                short[] pcm = new short[512];
+                byte[] pcmBytes = new byte[pcm.length * 2];
+                synchronized (lock) { sync(); nReset(); }
+                long remaining = frames;
+                while (remaining > 0) {
+                    int count = (int) Math.min(pcm.length, remaining);
+                    synchronized (lock) { nRender(pcm, bpm10, swing, steps); }
+                    for (int i = 0; i < count; i++) {
+                        pcmBytes[i * 2] = (byte) pcm[i];
+                        pcmBytes[i * 2 + 1] = (byte) (pcm[i] >>> 8);
+                    }
+                    out.write(pcmBytes, 0, count * 2);
+                    remaining -= count;
+                }
+                out.flush();
+                runOnUiThread(() -> toast("WAV pattern export saved"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("WAV export failed: " + e.getMessage()));
+            } finally {
+                synchronized (lock) { nReset(); }
+            }
+        }, "GemDAW-WAV-export").start();
     }
 
     private void notebook() throws JSONException {
@@ -568,7 +762,7 @@ public class Main extends Activity {
         }
         else if (id == 160) { s[15] = 0; startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2); }
         else if (id == 161) { s[15] = 0; startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "song.GemDAW"), 3); }
-        else if (id == 162) { s[15] = 7; toast("Song and audio export will be ported in the next native step."); }
+        else if (id == 162 || id == 730) { chooseWavExport(); }
         else if (id == 163) {
             s[15] = 0;
             new AlertDialog.Builder(this).setTitle("New project").setMessage("Replace the current project with a new empty session?")
@@ -598,6 +792,29 @@ public class Main extends Activity {
         else if (id == 183) { s[15] = 0; renameTrack(); }
         else if (id == 184) { s[15] = 0; duplicateTrack(); }
         else if (id == 185) { s[15] = 0; toggleTrackMute(); }
+        else if (id == 186 || id == 187) {
+            if (s[5] > 0) s[21] = (s[21] + (id == 186 ? s[5] - 1 : 1)) % s[5];
+        }
+        else if (id == 188) { adjustTrackVolume(-1); }
+        else if (id == 189) { adjustTrackVolume(1); }
+        else if (id == 195) { toggleTrackMute(); }
+        else if (id == 196) { browseSamples(); }
+        else if (id == 197) { browseInstruments(); }
+        else if (id == 198) {
+            JSONArray ch = project.getJSONArray("ch");
+            for (int i = 0; i < ch.length(); i++) ch.getJSONObject(i).put("solo", false);
+            sync();
+        }
+        else if (id >= 2000 && id < 2064) {
+            int index = id - 2000;
+            JSONArray ch = project.getJSONArray("ch");
+            JSONObject channel = ch.optJSONObject(index);
+            if (channel != null) { channel.put("mute", !channel.optBoolean("mute")); sync(); }
+        }
+        else if (id >= 3000 && id < 3064) {
+            s[21] = id - 3000;
+            s[15] = 4;
+        }
         else if (id == 190) { s[15] = 0; addMarkerAt(Math.max(0, s[7])); }
         else if (id == 193) { s[15] = 0; addMarkerAt(0); }
         else if (id == 194) { s[15] = 0; manageMarkers(); }
@@ -615,6 +832,7 @@ public class Main extends Activity {
             JSONArray pats = project.optJSONArray("pats");
             if (pats != null && pats.length() > 0) { pat = (pat + 1) % pats.length(); s[20] = pat; sync(); }
         }
+        else if (id == 124) { setPatternLength(); }
         else if (id == 121) { long now = System.currentTimeMillis(); if (lastTap > 0 && now-lastTap < 2000) s[9] = Math.max(400, Math.min(2400, (int)(600000/(now-lastTap)))); lastTap=now; project.put("bpm",s[9]/10.0); }
         else if (id == 123) {
             EditText bpm = new EditText(this); bpm.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL); bpm.setText(String.format(java.util.Locale.US, "%.1f", s[9] / 10.0));
@@ -694,6 +912,8 @@ public class Main extends Activity {
                 load(p);
             } else if (request == 4) {
                 finishMidiImport(uri);
+            } else if (request == 5) {
+                exportPatternWav(uri);
             } else if (request == 3) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                     out.write(project.toString().getBytes("UTF-8"));
@@ -744,6 +964,10 @@ public class Main extends Activity {
         private final int[] out = new int[7 * 4096];
         private float downX, downY, lastX, lastY;
         private boolean drag;
+        private boolean navGesture;
+        private float navScroll;
+        private boolean toolbarGesture;
+        private float toolbarScroll;
 
         Surface(Context c) { super(c); }
 
@@ -760,16 +984,158 @@ public class Main extends Activity {
                 case 370: return "Open project…"; case 371: return "Save project…"; case 372: return "Export…"; case 373: return "New project…"; case 374: return "Project files remain local to this device."; case 375: return "Import MIDI into selected Notes track…";
                 case 380: return "OLED mode: " + (s[16] != 0 ? "On" : "Off"); case 381: return "Interface zoom −"; case 382: return "Interface zoom +"; case 383: return "Audio latency: " + (s[18] == 0 ? "Low" : "Power saving"); case 384: return "Close settings";
                 case 390: return "it's all Mr Gem Star\nsource: trust me bro"; case 391: return "OK";
-                case 600: { JSONObject c = project.optJSONArray("ch").optJSONObject(Math.max(0, Math.min(s[21], s[5]-1))); return "Selected: " + (c == null ? "none" : c.optString("name")) + " · next"; }
+                case 600: { JSONObject c = project.optJSONArray("ch").optJSONObject(Math.max(0, Math.min(s[21], s[5]-1))); return c == null ? "No selected track" : "Selected: " + c.optString("name") + " · Vol " + String.format(java.util.Locale.US, "%.1f", c.optDouble("vol", .8)); }
                 case 601: return "Move selected track up"; case 602: return "Move selected track down";
                 case 603: return "Rename selected track"; case 604: return "Duplicate selected instrument"; case 605: { JSONObject c = project.optJSONArray("ch").optJSONObject(Math.max(0, Math.min(s[21], s[5]-1))); return c != null && c.optBoolean("mute") ? "Unmute selected track" : "Mute selected track"; }
                 case 710: return "Add marker at playback cursor"; case 711: { JSONArray a = project.optJSONArray("markers"); return "Saved markers: " + (a == null ? 0 : a.length()); } case 712: return "Add marker at bar 1"; case 713: return "Manage, rename or delete markers";
                 case 720: return "Edit notebook"; case 721: return "Clear notebook";
-                case 730: return "Export audio"; case 731: return "Audio export is part of a later native port step.";
+                case 730: return "Export audio";                 case 731: return "Export the current pattern as a 44.1 kHz mono WAV file.";
                 case 740: return "Start a new project? Current unsaved work is kept until confirmed."; case 741: return "Create new project"; case 742: return "Cancel";
-                case 750: return "Song arrangement — native port next"; case 751: return "Mixer — native port next"; case 752: return "Browser — native port next"; case 753: return "Project files"; case 754: return "Settings"; case 755: return "Credits"; case 756: return "Session notebook"; case 757: return "Native workspace";
-                default: return "";
+                        case 750: return "Song arrangement — not yet available in the native build"; case 751: return "Track mixer"; case 752: return "Built-in samples and instruments"; case 753: return "Project files"; case 754: return "Settings"; case 755: return "Credits"; case 756: return "Session notebook"; case 757: return "Native workspace";
+                        case 758: return "Add sample track"; case 759: return "Add synth track";
+                        case 606: return "Volume −"; case 607: return "Volume +";
+                        case 608: return "Previous track"; case 609: return "Next track";
+                default: if (id >= 3900 && id < 3964) return "⚙";
+                    return "";
             }
+        }
+
+        private String[] tabNames() {
+            return new String[]{"Beat", "Notes", "Song", "Mix", "Browser", "File", "Settings", "Credits", "Notebook"};
+        }
+
+        private float tabStripWidth() {
+            paint.setTextSize(11);
+            float width = 10;
+            for (String name : tabNames()) width += paint.measureText(name) + 18;
+            return width;
+        }
+
+        private int tabAt(float x) {
+            float cursor = 5 - navScroll;
+            paint.setTextSize(11);
+            String[] names = tabNames();
+            for (int i = 0; i < names.length; i++) {
+                float width = paint.measureText(names[i]) + 14;
+                if (x >= cursor && x < cursor + width) return i;
+                cursor += width + 4;
+            }
+            return -1;
+        }
+
+        private String[] transportLabels() {
+            return new String[]{
+                    playing ? "Stop" : "Play",
+                    String.format(java.util.Locale.US, "%03d:%d:%d", s[7] / 16 + 1,
+                            (s[7] % 16) / 4 + 1, s[7] % 4 + 1),
+                    "Pattern mode", "BPM",
+                    String.format(java.util.Locale.US, "%.1f", s[9] / 10.0),
+                    "Tap", "Swing", String.valueOf(s[19]),
+                    "Pat " + (pat + 1), "Len", String.valueOf(s[6]),
+                    "Undo", "Redo", "Metro", "Count-in", "Loop", "Track", "Unsolo", "Viz"
+            };
+        }
+
+        private int transportType(int item) {
+            if (item == 1) return 2;
+            if (item == 3 || item == 6 || item == 9) return 0;
+            if (item == 4 || item == 7 || item == 10) return 3;
+            if (item == 8) return 4;
+            return 1;
+        }
+
+        private int transportAction(int item) {
+            switch (item) {
+                case 0: return 100;
+                case 4: return 123;
+                case 5: return 121;
+                case 7: return 122;
+                case 8: return 120;
+                case 10: return 124;
+                case 16: return 180;
+                case 17: return 198;
+                default: return -1;
+            }
+        }
+
+        private float transportItemWidth(int item, String text) {
+            paint.setTextSize(11);
+            switch (transportType(item)) {
+                case 2: return 80;
+                case 3: return item == 10 ? 56 : 52;
+                case 4: return Math.max(54, paint.measureText(text) + 14);
+                default:
+                    return paint.measureText(text) + (transportType(item) == 1 ? 14 : 0);
+            }
+        }
+
+        private float transportStripWidth() {
+            String[] labels = transportLabels();
+            float width = 10;
+            for (int i = 0; i < labels.length; i++) width += transportItemWidth(i, labels[i]) + (i == 0 ? 0 : 4);
+            return width;
+        }
+
+        private int transportAt(float x) {
+            String[] labels = transportLabels();
+            float cursor = 5 - toolbarScroll;
+            for (int i = 0; i < labels.length; i++) {
+                float width = transportItemWidth(i, labels[i]);
+                if (x >= cursor && x < cursor + width) return transportAction(i);
+                cursor += width + 4;
+            }
+            return -1;
+        }
+
+        private void drawTransportBar(Canvas canvas) {
+            String[] labels = transportLabels();
+            toolbarScroll = Math.max(0, Math.min(Math.max(0, transportStripWidth() - s[0]), toolbarScroll));
+            canvas.save();
+            canvas.clipRect(0, 0, s[0], 34);
+            paint.setColor(0xff12171c);
+            canvas.drawRect(0, 0, s[0], 34, paint);
+            paint.setColor(0xff2c3948);
+            canvas.drawRect(0, 33, s[0], 34, paint);
+            float x = 5 - toolbarScroll;
+            paint.setTextSize(11);
+            for (int i = 0; i < labels.length; i++) {
+                int type = transportType(i);
+                float width = transportItemWidth(i, labels[i]);
+                if (type == 1 || type == 3 || type == 4) {
+                    paint.setColor(transportAction(i) < 0 ? 0xff202a34 : 0xff2c3948);
+                    canvas.drawRoundRect(x, 5, x + width, 29, 3, 3, paint);
+                }
+                paint.setTypeface(i == 1 ? Typeface.MONOSPACE : Typeface.DEFAULT);
+                paint.setColor(transportAction(i) < 0 ? 0xff8a96a2 : type == 2 ? 0xffffb238 : 0xffe8edf2);
+                float textX = type == 0 ? x : x + (width - paint.measureText(labels[i])) / 2;
+                canvas.drawText(labels[i], textX, 21, paint);
+                x += width + 4;
+            }
+            paint.setTypeface(Typeface.DEFAULT);
+            canvas.restore();
+        }
+
+        private void drawTabStrip(Canvas canvas) {
+            navScroll = Math.max(0, Math.min(Math.max(0, tabStripWidth() - s[0]), navScroll));
+            canvas.save();
+            canvas.clipRect(0, 34, s[0], 68);
+            paint.setColor(0xff12171c);
+            canvas.drawRect(0, 34, s[0], 68, paint);
+            paint.setColor(0xff2c3948);
+            canvas.drawRect(0, 67, s[0], 68, paint);
+            paint.setTextSize(11);
+            String[] names = tabNames();
+            float x = 5 - navScroll;
+            for (int i = 0; i < names.length; i++) {
+                float width = paint.measureText(names[i]) + 14;
+                paint.setColor(s[11] == i ? 0xffffb238 : 0xff2c3948);
+                canvas.drawRoundRect(x, 39, x + width, 63, 3, 3, paint);
+                paint.setColor(s[11] == i ? 0xff12171c : 0xffe8edf2);
+                canvas.drawText(names[i], x + (width - paint.measureText(names[i])) / 2,
+                        55, paint);
+                x += width + 4;
+            }
+            canvas.restore();
         }
 
         @Override
@@ -777,27 +1143,45 @@ public class Main extends Activity {
             float scale = getResources().getDisplayMetrics().density * Math.max(75, s[17]) / 100f;
             s[0] = Math.max(1, (int)(getWidth() / scale));
             s[1] = Math.max(1, (int)(getHeight() / scale));
-            canvas.drawColor(s[16] != 0 ? 0xff000000 : 0xff11171d);
+            canvas.drawColor(s[16] != 0 ? 0xff000000 : 0xff1a2129);
             canvas.save(); canvas.scale(scale, scale);
             int n;
             synchronized (lock) { n = nBuild(s, out); }
             paint.setTextSize(11);
             for (int i = 0; i < n; i += 7) {
                 int x = out[i], y = out[i + 1], w = out[i + 2], h = out[i + 3], id = out[i + 5], labelId = out[i + 6];
-                paint.setColor(out[i + 4]);
-                canvas.drawRect(x, y, x + w, y + h, paint);
+                int fill = out[i + 4];
+                paint.setColor(fill);
+                if (id >= 0) canvas.drawRoundRect(x, y, x + w, y + h, 3 * s[2], 3 * s[2], paint);
+                else canvas.drawRect(x, y, x + w, y + h, paint);
+                if (id >= 2000 && id < 2064) {
+                    int row = id - 2000;
+                    JSONObject channel = project.optJSONArray("ch").optJSONObject(row);
+                    paint.setColor(channel != null && !channel.optBoolean("mute")
+                            ? 0xff7ad97a : 0xff3a4858);
+                    canvas.drawCircle(x + w / 2f, y + h / 2f, 4 * s[2], paint);
+                }
                 if (labelId < 0) continue;
                 String label = uiLabel(labelId);
-                paint.setTextSize(labelId >= 300 && labelId <= 308 ? 9 : 11);
-                paint.setColor(0xffe8edf2);
+                paint.setTextSize(11);
+                paint.setColor(id >= 0 && fill == 0xffffb238 ? 0xff12171c : 0xffe8edf2);
+                if (labelId >= 500 && labelId < 600 && fill == 0xffe8edf2) paint.setColor(0xff123044);
                 if (labelId >= 400 && labelId < 500 && s[10] < 0) {
                     int row = labelId - 400; JSONObject c = project.optJSONArray("ch").optJSONObject(row); if (c != null) label = c.optString("name");
                 } else if (labelId >= 500 && labelId < 600) {
                     int m = labelId - 500; label = new String[]{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"}[m % 12] + (m / 12 - 1);
+                } else if (labelId >= 3900 && labelId < 3964) {
+                    label = "⚙";
                 }
                 canvas.save(); canvas.clipRect(x, y, x + w, y + h);
-                canvas.drawText(label, x + 5 * s[2], y + h / 2f + 4 * s[2], paint); canvas.restore();
+                float textX = x + 5 * s[2];
+                if (labelId >= 400 && labelId < 500) textX = x + 8 * s[2];
+                else if (labelId >= 500 && labelId < 600) textX = x + 3 * s[2];
+                else if (id >= 0) textX = x + (w - paint.measureText(label)) / 2f;
+                canvas.drawText(label, textX, y + h / 2f + 4 * s[2], paint); canvas.restore();
             }
+            drawTransportBar(canvas);
+            drawTabStrip(canvas);
             canvas.restore();
         }
 
@@ -810,14 +1194,27 @@ public class Main extends Activity {
                     downX = lastX = x;
                     downY = lastY = y;
                     drag = false;
+                    toolbarGesture = y >= 0 && y < 34;
+                    navGesture = y >= 34 && y < 68;
                     break;
                 case MotionEvent.ACTION_MOVE:
                     drag |= Math.hypot(x - downX, y - downY) > 8 * s[2];
                     if (drag) {
-                        int maxX = Math.max(0, 66 + 24 * s[6] - s[0]);
-                        int maxY = Math.max(0, 68 + (s[12] != 0 ? 58 : 17) + 26 * (s[10] < 0 ? s[5] : 73) - s[1]);
-                        s[3] = Math.max(0, Math.min(maxX, s[3] + (int) (lastX - x)));
-                        s[4] = Math.max(0, Math.min(maxY, s[4] + (int) (lastY - y)));
+                        if (toolbarGesture) {
+                            toolbarScroll = Math.max(0, Math.min(Math.max(0, transportStripWidth() - s[0]), toolbarScroll + lastX - x));
+                        } else if (navGesture) {
+                            navScroll = Math.max(0, Math.min(Math.max(0, tabStripWidth() - s[0]), navScroll + lastX - x));
+                        } else {
+                            int gridLeft = s[11] == 0 ? 119 : 46;
+                            int rowHeight = s[11] == 0 ? 28 : 21;
+                            int rows = s[10] < 0 ? s[5] : 73;
+                            int maxX = Math.max(0, gridLeft + 24 * s[6] - s[0]);
+                            int topDrawer = s[12] != 0 ? 58 : 24;
+                            int bottomDrawer = s[13] != 0 ? 66 : 24;
+                            int maxY = Math.max(0, 68 + topDrawer + rowHeight * rows + bottomDrawer - s[1]);
+                            s[3] = Math.max(0, Math.min(maxX, s[3] + (int) (lastX - x)));
+                            s[4] = Math.max(0, Math.min(maxY, s[4] + (int) (lastY - y)));
+                        }
                         invalidate();
                     }
                     lastX = x;
@@ -825,7 +1222,13 @@ public class Main extends Activity {
                     break;
                 case MotionEvent.ACTION_UP:
                     if (!drag) try {
-                        tap(nHit(s, (int) x, (int) y));
+                        if (toolbarGesture) {
+                            int action = transportAt(x);
+                            if (action >= 0) tap(action);
+                        } else if (navGesture) {
+                            int tab = tabAt(x);
+                            if (tab >= 0) tap(200 + tab);
+                        } else tap(nHit(s, (int) x, (int) y));
                     } catch (JSONException ex) {
                         toast("Unsupported project data");
                     }
