@@ -30,6 +30,7 @@ public class Main extends Activity {
     static { System.loadLibrary("rc74"); }
     static native void nSample(int c, float[] d, int sr);
     static native void nMix(int c, float vol, int wave);
+    static native void nChannel(int c, float pan, float cut);
     static native void nNotes(int[] events);
     static native void nReset();
     static native int nRender(short[] out, int bpm10, int swing, int steps);
@@ -42,32 +43,38 @@ public class Main extends Activity {
 
     private static final String[] KIT = {"Kick", "NGGYUSnare", "DanceClap", "HiHatClosed", "HiHatOpen",
             "Rimmshot", "Sidestick", "Cowbell", "Tambourine", "Cabasa", "Snap"};
-    private static final String[] GEM_DSP_KEYS = {"chorus", "compressor", "eq", "reverb"};
-    private static final String[] GEM_DSP_NAMES = {"GEM60 Chorus", "Gemmie Compressor", "Gem Quantisizer", "GemVerb"};
+    private static final String[] GEM_DSP_KEYS = {"chorus", "compressor", "eq", "reverb", "blood"};
+    private static final String[] GEM_DSP_NAMES = {"GEM60 Chorus", "Gemmie Compressor", "Gem Quantisizer",
+            "GemVerb", "Gem Blood Overdrive"};
+    private static final int[] GEM_DSP_ORDER = {4, 1, 0, 2, 3};
     private static final String[][] GEM_DSP_PARAMETERS = {
             {"On", "Mode", "Mix", "Noise", "Output dB", "Mono", "Speed"},
             {"Threshold dB", "Ratio", "Attack s", "Release s", "Gain dB", "Knee dB"},
             {"Low Hz", "Low dB", "Low Q", "Low-mid Hz", "Low-mid dB", "Low-mid Q",
                     "High-mid Hz", "High-mid dB", "High-mid Q", "High Hz", "High dB", "High Q", "Bypass"},
-            {"Decay s", "Damping", "Pre-delay s", "Low cut Hz", "High cut Hz"}
+            {"Decay s", "Damping", "Pre-delay s", "Low cut Hz", "High cut Hz"},
+            {"Pre Band", "Color", "Pre Amp", "x100", "Post Filter", "Post Gain"}
     };
     private static final float[][] GEM_DSP_DEFAULTS = {
             {1, 0, .5f, 0, 0, 0, 1},
             {0, 4, .02f, .3f, 0, 6},
             {100, 0, .7f, 400, 0, 1, 2500, 0, 1, 8000, 0, .7f, 0},
-            {1.6f, .5f, 0, 160, 7500}
+            {1.6f, .5f, 0, 160, 7500},
+            {.18f, .5f, .22f, 0, .72f, .72f}
     };
     private static final float[][] GEM_DSP_MIN = {
             {0, 0, 0, 0, -24, 0, .5f},
             {-60, 1, .001f, .01f, -24, 0},
             {10, -24, .05f, 10, -24, .05f, 10, -24, .05f, 10, -24, .05f, 0},
-            {.2f, 0, 0, 20, 1000}
+            {.2f, 0, 0, 20, 1000},
+            {0, 0, 0, 0, 0, 0}
     };
     private static final float[][] GEM_DSP_MAX = {
             {1, 2, 1, 1, 12, 1, 2},
             {0, 20, 1, 3, 24, 24},
             {20000, 24, 20, 20000, 24, 20, 20000, 24, 20, 20000, 24, 20, 1},
-            {5, 1, .2f, 1500, 20000}
+            {5, 1, .2f, 1500, 20000},
+            {1, 1, 1, 1, 1, 1}
     };
 
     private final Object lock = new Object();
@@ -87,7 +94,7 @@ public class Main extends Activity {
     private int keyboardOctave;
     private final Map<Integer, KeyboardNote> keyboardNotes = new HashMap<>();
     private final boolean[] gemDspEnabled = new boolean[GEM_DSP_KEYS.length];
-    private final float[] gemDspWet = {.5f, 1f, 1f, .3f};
+    private final float[] gemDspWet = {.5f, 1f, 1f, .3f, 1f};
     private int songPosition;
     private double songFramesRemaining;
     private int songWindowStart;
@@ -379,6 +386,8 @@ public class Main extends Activity {
                 JSONObject c = ch.optJSONObject(i);
                 boolean quiet = c.optBoolean("mute") || (solo && !c.optBoolean("solo"));
                 nMix(i, quiet ? 0 : (float) (c.optDouble("vol", .8) * c.optDouble("gain", 1) * project.optDouble("master", 1)), wave(c));
+                nChannel(i, (float) (c.optDouble("pan", 0)
+                        * c.optDouble("panAmt", 100) / 100), (float) c.optDouble("cut", 1));
                 JSONArray n = notes(i);
                 if (n == null) continue;
                 for (int k = 0; k < n.length(); k++) {
@@ -451,7 +460,7 @@ public class Main extends Activity {
     }
 
     private void processGemDsp(short[] pcm, int count) {
-        for (int plugin = 0; plugin < GEM_DSP_KEYS.length; plugin++)
+        for (int plugin : GEM_DSP_ORDER)
             if (gemDspEnabled[plugin]) nGemDspProcess(plugin, gemDspWet[plugin], pcm, count);
     }
 
@@ -644,14 +653,14 @@ public class Main extends Activity {
             }
         }
         audio = new Thread(() -> {
-            int min = AudioTrack.getMinBufferSize(44100, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            int min = AudioTrack.getMinBufferSize(44100, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
             AudioTrack t = new AudioTrack(
                     new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
-                    new AudioFormat.Builder().setSampleRate(44100).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    new AudioFormat.Builder().setSampleRate(44100).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
                     Math.max(min, s[18] == 0 ? 4096 : 8192), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
-            short[] buffer = new short[512];
+            short[] buffer = new short[1024];
             t.play();
             while (playing) {
                 short[] output = buffer;
@@ -664,8 +673,8 @@ public class Main extends Activity {
                                     * (countInPosition % 2 == 0 ? 1 + s[19] / 100.0 : 1 - s[19] / 100.0);
                             if (countInPosition % 4 == 0) triggerMetronome(countInPosition);
                         }
-                        count = Math.max(1, Math.min(buffer.length, (int) Math.ceil(countInFramesRemaining)));
-                        if (count != buffer.length) output = new short[count];
+                        count = Math.max(1, Math.min(buffer.length / 2, (int) Math.ceil(countInFramesRemaining)));
+                        if (count != buffer.length / 2) output = new short[count * 2];
                         nRender(output, s[9], 0, 1);
                         countInFramesRemaining -= count;
                         if (countInFramesRemaining <= 0) countInStepsRemaining--;
@@ -698,8 +707,8 @@ public class Main extends Activity {
                             }
                         }
                         if (playing) {
-                            count = Math.max(1, Math.min(buffer.length, (int) Math.ceil(songFramesRemaining)));
-                            if (count != buffer.length) output = new short[count];
+                            count = Math.max(1, Math.min(buffer.length / 2, (int) Math.ceil(songFramesRemaining)));
+                            if (count != buffer.length / 2) output = new short[count * 2];
                             int localStep = nRender(output, s[9], s[19], songWindowEnd - songWindowStart);
                             songPosition = Math.min(songWindowEnd, songWindowStart + localStep);
                             s[7] = songPosition;
@@ -721,7 +730,7 @@ public class Main extends Activity {
                 synchronized (lock) { processGemDsp(output, count); }
                 if (!playing) break;
                 mixMetronome(output, count);
-                t.write(output, 0, count);
+                t.write(output, 0, count * 2);
                 view.postInvalidate();
             }
             t.release();
@@ -741,8 +750,11 @@ public class Main extends Activity {
         for (int i = 0; i < count && metronomeSamples > 0; i++) {
             double envelope = metronomeSamples / 2205.0;
             double wave = Math.sin(2 * Math.PI * metronomeFrequency * metronomePhase / 44100.0);
-            int sample = output[i] + (int) (wave * envelope * 4200);
-            output[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, sample));
+            int click = (int) (wave * envelope * 4200);
+            output[2 * i] = (short) Math.max(Short.MIN_VALUE,
+                    Math.min(Short.MAX_VALUE, output[2 * i] + click));
+            output[2 * i + 1] = (short) Math.max(Short.MIN_VALUE,
+                    Math.min(Short.MAX_VALUE, output[2 * i + 1] + click));
             metronomePhase++;
             metronomeSamples--;
         }
@@ -1111,16 +1123,16 @@ public class Main extends Activity {
     }
 
     private static void writeWavHeader(OutputStream out, long frames) throws IOException {
-        long dataSize = frames * 2;
+        long dataSize = frames * 4;
         out.write(new byte[]{'R','I','F','F'});
         writeLe(out, 36 + dataSize, 4);
         out.write(new byte[]{'W','A','V','E','f','m','t',' '});
         writeLe(out, 16, 4);
         writeLe(out, 1, 2);
-        writeLe(out, 1, 2);
-        writeLe(out, 44100, 4);
-        writeLe(out, 88200, 4);
         writeLe(out, 2, 2);
+        writeLe(out, 44100, 4);
+        writeLe(out, 176400, 4);
+        writeLe(out, 4, 2);
         writeLe(out, 16, 2);
         out.write(new byte[]{'d','a','t','a'});
         writeLe(out, dataSize, 4);
@@ -1136,23 +1148,28 @@ public class Main extends Activity {
         double samplesPerStep = 44100.0 * 150.0 / bpm10;
         double swingAdjustment = steps % 2 == 0 ? 0 : samplesPerStep * swing / 100.0;
         final long frames = (long) Math.ceil(steps * samplesPerStep + swingAdjustment);
+        if (frames > (0xffffffffL - 36) / 4) {
+            toast("Pattern is too long for a standard WAV file");
+            return;
+        }
         new Thread(() -> {
             try (OutputStream raw = getContentResolver().openOutputStream(uri, "wt")) {
                 if (raw == null) throw new IOException("Could not open the selected file");
                 BufferedOutputStream out = new BufferedOutputStream(raw);
                 writeWavHeader(out, frames);
-                short[] pcm = new short[512];
+                short[] pcm = new short[1024];
                 byte[] pcmBytes = new byte[pcm.length * 2];
                 synchronized (lock) { sync(); nReset(); }
                 long remaining = frames;
                 while (remaining > 0) {
-                    int count = (int) Math.min(pcm.length, remaining);
-                    synchronized (lock) { nRender(pcm, bpm10, swing, steps); processGemDsp(pcm, count); }
-                    for (int i = 0; i < count; i++) {
-                        pcmBytes[i * 2] = (byte) pcm[i];
-                        pcmBytes[i * 2 + 1] = (byte) (pcm[i] >>> 8);
+                    int count = (int) Math.min(pcm.length / 2, remaining);
+                    short[] output = count == pcm.length / 2 ? pcm : new short[count * 2];
+                    synchronized (lock) { nRender(output, bpm10, swing, steps); processGemDsp(output, count); }
+                    for (int i = 0; i < count * 2; i++) {
+                        pcmBytes[i * 2] = (byte) output[i];
+                        pcmBytes[i * 2 + 1] = (byte) (output[i] >>> 8);
                     }
-                    out.write(pcmBytes, 0, count * 2);
+                    out.write(pcmBytes, 0, count * 4);
                     remaining -= count;
                 }
                 out.flush();
@@ -1277,11 +1294,11 @@ public class Main extends Activity {
     }
 
     private static void writePcm16(OutputStream out, short[] pcm, byte[] bytes, int count) throws IOException {
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < count * 2; i++) {
             bytes[i * 2] = (byte) pcm[i];
             bytes[i * 2 + 1] = (byte) (pcm[i] >>> 8);
         }
-        out.write(bytes, 0, count * 2);
+        out.write(bytes, 0, count * 4);
     }
 
     private void exportSongWav(Uri uri) {
@@ -1307,7 +1324,7 @@ public class Main extends Activity {
         long frames = tailFrames;
         for (int start = 0; start < lastStep; start += 512) {
             frames += songWindowFrames(start, Math.min(lastStep, start + 512), bpm10, swing);
-            if (frames > (0xffffffffL - 36) / 2) {
+            if (frames > (0xffffffffL - 36) / 4) {
                 toast("Song is too long for a standard WAV file");
                 return;
             }
@@ -1320,7 +1337,7 @@ public class Main extends Activity {
                 if (raw == null) throw new IOException("Could not open the selected file");
                 BufferedOutputStream out = new BufferedOutputStream(raw);
                 writeWavHeader(out, totalFrames);
-                short[] pcm = new short[512];
+                short[] pcm = new short[1024];
                 byte[] pcmBytes = new byte[pcm.length * 2];
                 synchronized (lock) { sync(); nReset(); }
                 for (int start = 0; start < lastStep; start += 512) {
@@ -1329,18 +1346,20 @@ public class Main extends Activity {
                     synchronized (lock) { nNotes(songWindowEvents(start, end)); }
                     long remaining = songWindowFrames(start, end, bpm10, swing);
                     while (remaining > 0) {
-                        int count = (int) Math.min(pcm.length, remaining);
-                        synchronized (lock) { nRender(pcm, bpm10, swing, steps); processGemDsp(pcm, count); }
-                        writePcm16(out, pcm, pcmBytes, count);
+                        int count = (int) Math.min(pcm.length / 2, remaining);
+                        short[] output = count == pcm.length / 2 ? pcm : new short[count * 2];
+                        synchronized (lock) { nRender(output, bpm10, swing, steps); processGemDsp(output, count); }
+                        writePcm16(out, output, pcmBytes, count);
                         remaining -= count;
                     }
                 }
                 synchronized (lock) { nNotes(new int[0]); }
                 long tail = tailFrames;
                 while (tail > 0) {
-                    int count = (int) Math.min(pcm.length, tail);
-                    synchronized (lock) { nRender(pcm, bpm10, 0, 512); processGemDsp(pcm, count); }
-                    writePcm16(out, pcm, pcmBytes, count);
+                    int count = (int) Math.min(pcm.length / 2, tail);
+                    short[] output = count == pcm.length / 2 ? pcm : new short[count * 2];
+                    synchronized (lock) { nRender(output, bpm10, 0, 512); processGemDsp(output, count); }
+                    writePcm16(out, output, pcmBytes, count);
                     tail -= count;
                 }
                 out.flush();
@@ -2483,7 +2502,8 @@ public class Main extends Activity {
                         x + 7, top + 19, paint);
                 canvas.restore();
                 if (master) {
-                    pageButton(canvas, "Gem-DSP", x + 6, top + 28, stripWidth - 12, false);
+                    pageButton(canvas, "BO", x + 6, top + 28, 44, gemDspEnabled[4]);
+                    pageButton(canvas, "Cp", x + 58, top + 28, 48, gemDspEnabled[1]);
                 } else {
                     drawMixToggle(canvas, x + 6, top + 28, "M", channel.optBoolean("mute"));
                     drawMixToggle(canvas, x + 43, top + 28, "S", channel.optBoolean("solo"));
@@ -2509,12 +2529,39 @@ public class Main extends Activity {
                 canvas.drawText("Vol", x + 8, faderTop + 8, paint);
                 canvas.drawText(String.format(java.util.Locale.US, "%.0f%%",
                         value * 100), x + 54, faderTop + 8, paint);
+                if (!master) {
+                    float controlsTop = top + 220;
+                    drawMixSlider(canvas, x + 4, controlsTop, "Pan amount",
+                            (float) channel.optDouble("panAmt", 100), 0, 100, color);
+                    drawMixSlider(canvas, x + 4, controlsTop + 28, "L / R",
+                            (float) channel.optDouble("pan", 0), -1, 1, color);
+                    drawMixSlider(canvas, x + 4, controlsTop + 56, "Cut",
+                            (float) channel.optDouble("cut", 1), 0, 1, color);
+                }
                 if (!master && channel.optBoolean("solo")) {
                     paint.setColor(0xffffb238);
                     canvas.drawRect(x + 2, top + 3, x + 4, bottom, paint);
                 }
             }
             canvas.restore();
+        }
+
+        private void drawMixSlider(Canvas canvas, float x, float y, String label,
+                                   float value, float minimum, float maximum, int color) {
+            float normalized = Math.max(0, Math.min(1, (value - minimum) / (maximum - minimum)));
+            paint.setColor(0xff8b9bab); paint.setTextSize(9);
+            String shown = label.equals("Pan amount") ? String.format(java.util.Locale.US,
+                    "%.0f%%", value) : label.equals("L / R") ? String.format(java.util.Locale.US,
+                    "%s %.0f%%", value < 0 ? "L" : "R", Math.abs(value) * 100)
+                    : String.format(java.util.Locale.US, "%.0f%%", value * 100);
+            canvas.drawText(label + " · " + shown, x + 4, y + 9, paint);
+            float left = x + 4, right = x + 104, railY = y + 17;
+            paint.setColor(0xff0e1318);
+            canvas.drawRoundRect(left, railY - 2, right, railY + 2, 2, 2, paint);
+            paint.setColor(color);
+            float knob = left + (right - left) * normalized;
+            canvas.drawRoundRect(left, railY - 1, knob, railY + 1, 1, 1, paint);
+            canvas.drawCircle(knob, railY, 4, paint);
         }
 
         private void drawMixToggle(Canvas canvas, float x, float y, String label, boolean on) {
@@ -3556,11 +3603,16 @@ public class Main extends Activity {
                     return true;
                 }
                 boolean master = mixTouchIndex == 0;
-                if (y >= top + 28 && y < top + 50 && master
-                        && x >= stripX + 6 && x <= stripX + 106) pageTouchMode = 3;
+                if (master && y >= top + 5 && y < top + 24) pageTouchMode = 8;
+                else if (y >= top + 28 && y < top + 50 && master
+                        && ((x >= stripX + 6 && x < stripX + 50)
+                        || (x >= stripX + 58 && x <= stripX + 106))) pageTouchMode = 3;
                 else if (y >= top + 28 && y < top + 50 && !master
                         && (x >= stripX + 6 && x < stripX + 36
                         || x >= stripX + 43 && x < stripX + 73)) pageTouchMode = 2;
+                else if (!master && y >= top + 220 && y < top + 248) pageTouchMode = 5;
+                else if (!master && y >= top + 248 && y < top + 276) pageTouchMode = 6;
+                else if (!master && y >= top + 276 && y < top + 304) pageTouchMode = 7;
                 else if (y >= top + 62 && y <= Math.min(pageBottom() - 38, top + 202))
                     pageTouchMode = 1;
                 else pageTouchMode = 4;
@@ -3574,14 +3626,20 @@ public class Main extends Activity {
                     mixScrollX = Math.max(0, Math.min(Math.max(0, count * 118 + 2 - s[0]),
                             mixDownScrollX + pageDownX - x));
                 } else if (pageTouchMode == 1) updateMixValue(y, mixTouchIndex);
+                else if (pageTouchMode >= 5 && pageTouchMode <= 7)
+                    updateMixStripValue(x, mixTouchIndex, pageTouchMode);
                 pageLastY = y; invalidate(); return true;
             }
             if (action == MotionEvent.ACTION_UP) {
                 if (!pageDragging) {
                     JSONArray channels = project.optJSONArray("ch");
                     float stripX = 8 + mixTouchIndex * 118 - mixScrollX;
-                    if (pageTouchMode == 3 && mixTouchIndex == 0) showGemDspMenu();
+                    if (pageTouchMode == 8 && mixTouchIndex == 0) showGemDspMenu();
+                    else if (pageTouchMode == 3 && mixTouchIndex == 0)
+                        editGemDspPlugin(x < stripX + 50 ? 4 : 1);
                     else if (pageTouchMode == 1) updateMixValue(y, mixTouchIndex);
+                    else if (pageTouchMode >= 5 && pageTouchMode <= 7)
+                        updateMixStripValue(x, mixTouchIndex, pageTouchMode);
                     else if (mixTouchIndex > 0 && channels != null
                             && mixTouchIndex - 1 < channels.length()) {
                         JSONObject channel = channels.optJSONObject(mixTouchIndex - 1);
@@ -3601,6 +3659,26 @@ public class Main extends Activity {
                 invalidate(); return true;
             }
             return true;
+        }
+
+        private void updateMixStripValue(float x, int stripIndex, int mode) {
+            JSONArray channels = project.optJSONArray("ch");
+            int track = stripIndex - 1;
+            if (channels == null || track < 0 || track >= channels.length()) return;
+            JSONObject channel = channels.optJSONObject(track);
+            if (channel == null) return;
+            float stripX = 8 + stripIndex * 118 - mixScrollX;
+            float value = Math.max(0, Math.min(1, (x - (stripX + 8)) / 96f));
+            try {
+                if (mode == 5) channel.put("panAmt", Math.round(value * 100));
+                else if (mode == 6) channel.put("pan", value * 2 - 1);
+                else channel.put("cut", value);
+                s[21] = track;
+                sync();
+                invalidate();
+            } catch (JSONException e) {
+                toast("Could not update mixer control: " + e.getMessage());
+            }
         }
 
         private void searchBrowser() {

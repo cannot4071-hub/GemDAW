@@ -61,6 +61,14 @@ for abi, zig_target, clang_name in targets:
         run(ndk_bin / clang_name, "-c", "-std=c11", "-O3", "-fPIC",
             "-DGEM_UNIT=" + str(unit), *renames, "native/gem.c", "-o", gem_obj)
         gem_objects.append(gem_obj)
+    blood_obj = Path("out") / f"gem-blood-{abi}.o"
+    blood_renames = [
+        f"-Dgem_{symbol}=gem_blood_{symbol}"
+        for symbol in ("init", "set", "apply", "process", "l", "r")
+    ]
+    run(ndk_bin / clang_name, "-c", "-std=c11", "-O3", "-fPIC",
+        *blood_renames, "native/gem_blood.c", "-o", blood_obj)
+    gem_objects.append(blood_obj)
     run(ndk_bin / clang_name, "-shared", "-fPIC", "-O3", "-Wall", "-Wextra",
         "-Werror=implicit-function-declaration", "-D_FORTIFY_SOURCE=2",
         "native/rc74/engine.c", "native/rc74/gem_dsp_jni.c", obj, *gem_objects,

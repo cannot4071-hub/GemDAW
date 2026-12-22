@@ -13,12 +13,24 @@ typedef struct { int w,h,u,sx,sy,nch,steps,cur,playing,bpm10,sel,tab,top,bottom,
 _Static_assert(sizeof(Ui) == 22 * sizeof(int), "Ui JNI layout must remain 22 int32 fields");
 int ui_build(const Ui*, const unsigned char*, int*, int);
 int ui_hit(const Ui*, int, int);
-static struct { float *d; int n; double rate; float vol; int wave; } ch[NCH];
+static struct {
+    float *d;
+    int n;
+    double rate;
+    float vol, pan, cutoff, filter, alpha;
+    float pan_l, pan_r;
+    int wave;
+} ch[NCH];
 static struct { int c; double pos, inc; float g; int age, len; } v[NV];
 static int ev[NEV*5], nev;
 static unsigned char cells[73*NST];
 static double left; static int step, shown, nv;
 #define J(r,n) JNIEXPORT r JNICALL Java_com_mrgemstar_daw_Main_##n
+static float limit(float x) {
+    float a = fabsf(x);
+    if (a <= 0.9f) return x;
+    return copysignf(0.9f + 0.1f * tanhf((a - 0.9f) * 10.0f), x);
+}
 
 J(void,nSample)(JNIEnv *e, jclass k, jint c, jfloatArray a, jint sr) {
     (void)k;
@@ -40,6 +52,18 @@ J(void,nMix)(JNIEnv *e, jclass k, jint c, jfloat vol, jint wave) {
     (void)e; (void)k;
     if (c >= 0 && c < NCH) { ch[c].vol = isfinite(vol) ? fmaxf(0.f, fminf(4.f, vol)) : 0.f; ch[c].wave = wave >= 0 && wave <= 4 ? wave : 0; }
 }
+J(void,nChannel)(JNIEnv *e, jclass k, jint c, jfloat pan, jfloat cut) {
+    (void)e; (void)k;
+    if (c < 0 || c >= NCH) return;
+    pan = isfinite(pan) ? fmaxf(-1.f, fminf(1.f, pan)) : 0.f;
+    cut = isfinite(cut) ? fmaxf(0.f, fminf(1.f, cut)) : 1.f;
+    ch[c].pan = pan;
+    float angle = (pan + 1.f) * 0.7853981633974483f;
+    ch[c].pan_l = cosf(angle);
+    ch[c].pan_r = sinf(angle);
+    ch[c].cutoff = 80.f * powf(225.f, cut);
+    ch[c].alpha = 1.f - expf(-6.283185307179586f * ch[c].cutoff / 44100.f);
+}
 J(void,nNotes)(JNIEnv *e, jclass k, jintArray a) {
     (void)k;
     if (!a) { nev = 0; return; }
@@ -57,16 +81,24 @@ J(void,nNotes)(JNIEnv *e, jclass k, jintArray a) {
     }
     nev = used;
 }
-J(void,nReset)(JNIEnv *e, jclass k) { (void)e; (void)k; step = shown = nv = 0; left = 0; memset(v, 0, sizeof v); }
+J(void,nReset)(JNIEnv *e, jclass k) {
+    (void)e; (void)k;
+    step = shown = nv = 0; left = 0;
+    memset(v, 0, sizeof v);
+    for (int i = 0; i < NCH; i++) ch[i].filter = 0.f;
+}
 J(jint,nRender)(JNIEnv *e, jclass k, jshortArray a, jint bpm10, jint swing, jint steps) {
     (void)k;
     if (!a) return 0;
-    jsize n = (*e)->GetArrayLength(e, a); if (n <= 0) return shown; if (n > 512) n = 512;
+    jsize length = (*e)->GetArrayLength(e, a);
+    if (length < 2) return shown;
+    jsize n = length / 2; if (n > 512) n = 512;
     if (bpm10 < 400 || bpm10 > 2400) bpm10 = 1200;
     if (steps < 1 || steps > NST) steps = 16;
     if (swing < 0) swing = 0; if (swing > 100) swing = 100;
-    short out[512]; double sd = 44100.0 * 150.0 / (double)bpm10;
+    short out[1024]; double sd = 44100.0 * 150.0 / (double)bpm10;
     for (int i = 0; i < n; i++) {
+        float track[NCH] = {0};
         if (left <= 0) {
             if (step >= steps) step = 0;
             for (int j = 0; j < nev; j++) {
@@ -79,7 +111,7 @@ J(jint,nRender)(JNIEnv *e, jclass k, jshortArray a, jint bpm10, jint swing, jint
             }
             double sw = sd * swing / 100.0; left += sd + ((step & 1) ? -sw : sw); shown = step++;
         }
-        left -= 1; float m = 0;
+        left -= 1;
         for (int j = 0; j < NV; j++) {
             if (v[j].g <= 0) continue;
             int c = v[j].c; if (c < 0 || c >= NCH) { v[j].g = 0; continue; }
@@ -89,17 +121,27 @@ J(jint,nRender)(JNIEnv *e, jclass k, jshortArray a, jint bpm10, jint swing, jint
                 float env = fminf(1.f, v[j].age / 220.f); int over = v[j].age - v[j].len;
                 if (over > 0) env *= fmaxf(0.f, 1.f - over / 2205.f);
                 if (over >= 2205) { v[j].g = 0; continue; }
-                m += o * env * v[j].g * ch[c].vol * .25f; v[j].age++;
+                track[c] += o * env * v[j].g * .25f; v[j].age++;
             } else {
                 int p = (int)v[j].pos;
                 if (!ch[c].d || p < 0 || p + 1 >= ch[c].n) { v[j].g = 0; continue; }
-                float f = (float)(v[j].pos - p); m += (ch[c].d[p] + (ch[c].d[p+1] - ch[c].d[p]) * f) * v[j].g * ch[c].vol;
+                float f = (float)(v[j].pos - p);
+                track[c] += (ch[c].d[p] + (ch[c].d[p+1] - ch[c].d[p]) * f) * v[j].g;
             }
             v[j].pos += v[j].inc;
         }
-        out[i] = (short)(fmaxf(-1.f, fminf(1.f, m)) * 32767.f);
+        float ml = 0.f, mr = 0.f;
+        for (int c = 0; c < NCH; c++) {
+            if (track[c] == 0.f && ch[c].filter == 0.f) continue;
+            ch[c].filter += ch[c].alpha * (track[c] - ch[c].filter);
+            float sample = ch[c].filter * ch[c].vol;
+            ml += sample * ch[c].pan_l;
+            mr += sample * ch[c].pan_r;
+        }
+        out[2 * i] = (short)(limit(ml) * 32767.f);
+        out[2 * i + 1] = (short)(limit(mr) * 32767.f);
     }
-    (*e)->SetShortArrayRegion(e, a, 0, n, out); return shown;
+    (*e)->SetShortArrayRegion(e, a, 0, n * 2, out); return shown;
 }
 J(jint,nBuild)(JNIEnv *e, jclass k, jintArray s, jintArray o) {
     (void)k;
