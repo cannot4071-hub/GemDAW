@@ -47,7 +47,8 @@ J(void,nNotes)(JNIEnv *e, jclass k, jintArray a) {
     if (count < 0 || count % 5 != 0) { nev = 0; return; }
     int n = count / 5; if (n > NEV) n = NEV;
     jint tmp[NEV * 5];
-    if (n && (*e)->GetIntArrayRegion(e, a, 0, n * 5, tmp) != 0) return;
+    (*e)->GetIntArrayRegion(e, a, 0, n * 5, tmp);
+    if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return; }
     int used = 0;
     for (int i = 0; i < n; i++) {
         int *q = tmp + i * 5;
