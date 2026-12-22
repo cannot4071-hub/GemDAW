@@ -16,7 +16,7 @@ for abi, zig, clang in (("arm64-v8a", "aarch64-linux-android", "aarch64-linux-an
                         ("armeabi-v7a", "arm-linux-android", "armv7a-linux-androideabi26-clang")):
     os.makedirs(f"out/lib/{abi}")
     obj = f"out/gui-{abi}.o"
-    run("zig", "build-obj", "native/rc74/gui.zig", "-target", zig, "-O", "ReleaseSmall", "-fPIC", "-fcompiler-rt", f"-femit-bin={obj}")
+    run("zig", "build-obj", "native/rc74/gui.zig", "-target", zig, "-O", "ReleaseSmall", "-fPIC", "-fcompiler-rt", "-fsingle-threaded", f"-femit-bin={obj}")
     run(f"{ndk}/{clang}", "-shared", "-fPIC", "-O3", "-Wall", "native/rc74/engine.c", obj,
         "-o", f"out/lib/{abi}/librc74.so", "-lm", "-Wl,-z,max-page-size=16384")
 
