@@ -15,6 +15,10 @@ import android.view.*;
 import android.widget.Toast;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.text.InputType;
 import org.json.*;
 import java.io.*;
@@ -31,9 +35,40 @@ public class Main extends Activity {
     static native int nRender(short[] out, int bpm10, int swing, int steps);
     static native int nBuild(int[] state, int[] out);
     static native int nHit(int[] state, int x, int y);
+    static native void nGemDspInit(int plugin, float sampleRate);
+    static native void nGemDspSet(int plugin, int parameter, float value);
+    static native void nGemDspApply(int plugin);
+    static native void nGemDspProcess(int plugin, float wet, short[] pcm, int count);
 
     private static final String[] KIT = {"Kick", "NGGYUSnare", "DanceClap", "HiHatClosed", "HiHatOpen",
             "Rimmshot", "Sidestick", "Cowbell", "Tambourine", "Cabasa", "Snap"};
+    private static final String[] GEM_DSP_KEYS = {"chorus", "compressor", "eq", "reverb"};
+    private static final String[] GEM_DSP_NAMES = {"GEM60 Chorus", "Gemmie Compressor", "Gem Quantisizer", "GemVerb"};
+    private static final String[][] GEM_DSP_PARAMETERS = {
+            {"On", "Mode", "Mix", "Noise", "Output dB", "Mono", "Speed"},
+            {"Threshold dB", "Ratio", "Attack s", "Release s", "Gain dB", "Knee dB"},
+            {"Low Hz", "Low dB", "Low Q", "Low-mid Hz", "Low-mid dB", "Low-mid Q",
+                    "High-mid Hz", "High-mid dB", "High-mid Q", "High Hz", "High dB", "High Q", "Bypass"},
+            {"Decay s", "Damping", "Pre-delay s", "Low cut Hz", "High cut Hz"}
+    };
+    private static final float[][] GEM_DSP_DEFAULTS = {
+            {1, 0, .5f, 0, 0, 0, 1},
+            {0, 4, .02f, .3f, 0, 6},
+            {100, 0, .7f, 400, 0, 1, 2500, 0, 1, 8000, 0, .7f, 0},
+            {1.6f, .5f, 0, 160, 7500}
+    };
+    private static final float[][] GEM_DSP_MIN = {
+            {0, 0, 0, 0, -24, 0, .5f},
+            {-60, 1, .001f, .01f, -24, 0},
+            {10, -24, .05f, 10, -24, .05f, 10, -24, .05f, 10, -24, .05f, 0},
+            {.2f, 0, 0, 20, 1000}
+    };
+    private static final float[][] GEM_DSP_MAX = {
+            {1, 2, 1, 1, 12, 1, 2},
+            {0, 20, 1, 3, 24, 24},
+            {20000, 24, 20, 20000, 24, 20, 20000, 24, 20, 20000, 24, 20, 1},
+            {5, 1, .2f, 1500, 20000}
+    };
 
     private final Object lock = new Object();
     private final int[] s = new int[22]; // geometry, sequencer and native menu state
@@ -47,6 +82,12 @@ public class Main extends Activity {
     private long lastTap;
     private boolean songMode;
     private boolean loopEnabled;
+    private boolean keyboardInputEnabled = true;
+    private boolean keyboardRecordEnabled;
+    private int keyboardOctave;
+    private final Map<Integer, KeyboardNote> keyboardNotes = new HashMap<>();
+    private final boolean[] gemDspEnabled = new boolean[GEM_DSP_KEYS.length];
+    private final float[] gemDspWet = {.5f, 1f, 1f, .3f};
     private int songPosition;
     private double songFramesRemaining;
     private int songWindowStart;
@@ -63,6 +104,14 @@ public class Main extends Activity {
     private final ArrayDeque<String> redoStack = new ArrayDeque<>();
     private MediaPlayer previewPlayer;
 
+    private static final class KeyboardNote {
+        final JSONArray note;
+        final int start, length;
+        KeyboardNote(JSONArray note, int start, int length) {
+            this.note = note; this.start = start; this.length = length;
+        }
+    }
+
     @Override
     public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -74,6 +123,8 @@ public class Main extends Activity {
         s[17] = prefs.getInt("zoom", 100); s[18] = prefs.getInt("latency", 0);
         songMode = prefs.getBoolean("song", false);
         loopEnabled = prefs.getBoolean("loop", false);
+        keyboardInputEnabled = prefs.getBoolean("keyboardInput", true);
+        keyboardRecordEnabled = prefs.getBoolean("keyboardRecord", false);
         metronome = prefs.getBoolean("metronome", false);
         countInEnabled = prefs.getBoolean("countIn", false);
         view = new Surface(this);
@@ -112,6 +163,9 @@ public class Main extends Activity {
         }
         setContentView(content);
         content.requestApplyInsets();
+        view.setFocusable(true);
+        view.setFocusableInTouchMode(true);
+        view.requestFocus();
         try {
             File f = new File(getFilesDir(), "rc74.json");
             load(f.exists() ? new JSONObject(text(new FileInputStream(f))) : fresh());
@@ -119,6 +173,151 @@ public class Main extends Activity {
             toast("Could not restore project");
             try { load(fresh()); } catch (Exception x) { throw new RuntimeException(x); }
         }
+    }
+
+    private boolean keyboardCanCapture() {
+        if (!keyboardInputEnabled || s[11] != 1 || s[15] != 0) return false;
+        View focused = getCurrentFocus();
+        return !(focused instanceof EditText);
+    }
+
+    private static int keyboardNoteOffset(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_Z: return 0;
+            case KeyEvent.KEYCODE_S: return 1;
+            case KeyEvent.KEYCODE_X: return 2;
+            case KeyEvent.KEYCODE_D: return 3;
+            case KeyEvent.KEYCODE_C: return 4;
+            case KeyEvent.KEYCODE_V: return 5;
+            case KeyEvent.KEYCODE_G: return 6;
+            case KeyEvent.KEYCODE_B: return 7;
+            case KeyEvent.KEYCODE_H: return 8;
+            case KeyEvent.KEYCODE_N: return 9;
+            case KeyEvent.KEYCODE_J: return 10;
+            case KeyEvent.KEYCODE_M: return 11;
+            case KeyEvent.KEYCODE_COMMA: return 12;
+            case KeyEvent.KEYCODE_L: return 13;
+            case KeyEvent.KEYCODE_PERIOD: return 14;
+            case KeyEvent.KEYCODE_SEMICOLON: return 15;
+            case KeyEvent.KEYCODE_SLASH: return 16;
+            case KeyEvent.KEYCODE_Q: return 12;
+            case KeyEvent.KEYCODE_2: return 13;
+            case KeyEvent.KEYCODE_W: return 14;
+            case KeyEvent.KEYCODE_3: return 15;
+            case KeyEvent.KEYCODE_E: return 16;
+            case KeyEvent.KEYCODE_R: return 17;
+            case KeyEvent.KEYCODE_5: return 18;
+            case KeyEvent.KEYCODE_T: return 19;
+            case KeyEvent.KEYCODE_6: return 20;
+            case KeyEvent.KEYCODE_Y: return 21;
+            case KeyEvent.KEYCODE_7: return 22;
+            case KeyEvent.KEYCODE_U: return 23;
+            case KeyEvent.KEYCODE_I: return 24;
+            case KeyEvent.KEYCODE_9: return 25;
+            case KeyEvent.KEYCODE_O: return 26;
+            case KeyEvent.KEYCODE_0: return 27;
+            case KeyEvent.KEYCODE_P: return 28;
+            case KeyEvent.KEYCODE_LEFT_BRACKET: return 29;
+            case KeyEvent.KEYCODE_EQUALS: return 30;
+            case KeyEvent.KEYCODE_RIGHT_BRACKET: return 31;
+            default: return -1;
+        }
+    }
+
+    private int keyboardPatternStep(int length) {
+        int position = Math.max(0, s[7]);
+        if (songMode) {
+            JSONArray clips = project.optJSONArray("clips");
+            String target = "p" + pat;
+            for (int i = 0; clips != null && i < clips.length(); i++) {
+                JSONObject clip = clips.optJSONObject(i);
+                if (clip == null || !target.equals(clip.optString("t"))) continue;
+                int start = Math.max(0, clip.optInt("s", 0));
+                int end = start + Math.max(0, clip.optInt("l", 0));
+                if (position >= start && position < end) return (position - start) % length;
+            }
+            return 0;
+        }
+        return position % length;
+    }
+
+    private boolean startKeyboardNote(int keyCode, int offset) {
+        if (!keyboardCanCapture()) return false;
+        JSONArray patterns = project.optJSONArray("pats");
+        JSONArray channels = project.optJSONArray("ch");
+        JSONArray kinds = project.optJSONArray("pk");
+        int track = s[10];
+        if (patterns == null || pat < 0 || pat >= patterns.length()
+                || kinds == null || !"k".equals(kinds.optString(pat, "d"))
+                || channels == null || track < 0 || track >= channels.length()) return false;
+        JSONObject channel = channels.optJSONObject(track);
+        JSONObject pattern = patterns.optJSONObject(pat);
+        if (channel == null || pattern == null || wave(channel) == 0) return false;
+        JSONArray lengths = project.optJSONArray("lens");
+        int length = lengths == null ? 16 : Math.max(1, Math.min(512, lengths.optInt(pat, 16)));
+        int pitch = channel.optInt("base", 0) + keyboardOctave * 12 + offset + project.optInt("kt", 0);
+        if (pitch < 0 || pitch > 127) return true;
+        int step = keyboardPatternStep(length);
+        try {
+            checkpoint();
+            JSONArray notes = pattern.optJSONArray(String.valueOf(track));
+            if (notes == null) { notes = new JSONArray(); pattern.put(String.valueOf(track), notes); }
+            JSONArray note = new JSONArray().put(step).put(pitch).put(1).put(.9);
+            notes.put(note);
+            keyboardNotes.put(keyCode, new KeyboardNote(note, step, length));
+            sync();
+            view.invalidate();
+            return true;
+        } catch (JSONException e) {
+            toast("Could not enter keyboard note: " + e.getMessage());
+            return true;
+        }
+    }
+
+    private void finishKeyboardNote(int keyCode) {
+        KeyboardNote held = keyboardNotes.remove(keyCode);
+        if (held == null) return;
+        if (keyboardRecordEnabled && playing) {
+            int current = keyboardPatternStep(held.length);
+            int duration = (current - held.start + held.length) % held.length;
+            try { held.note.put(2, Math.max(1, duration)); }
+            catch (JSONException e) { toast("Could not finish recorded note: " + e.getMessage()); }
+            sync();
+            view.invalidate();
+        }
+    }
+
+    private void releaseKeyboardNotes() {
+        if (keyboardNotes.isEmpty()) return;
+        Integer[] keys = keyboardNotes.keySet().toArray(new Integer[0]);
+        for (int key : keys) finishKeyboardNote(key);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP && keyboardNotes.containsKey(keyCode)) {
+            finishKeyboardNote(keyCode);
+            return true;
+        }
+        if (!keyboardCanCapture() || event.isCtrlPressed() || event.isAltPressed()
+                || event.isMetaPressed()) return super.dispatchKeyEvent(event);
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                keyboardOctave = Math.max(-4, Math.min(5,
+                        keyboardOctave + (keyCode == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1)));
+                toast("Keyboard octave " + (keyboardOctave >= 0 ? "+" : "") + keyboardOctave);
+                view.invalidate();
+            }
+            return true;
+        }
+        int offset = keyboardNoteOffset(keyCode);
+        if (offset < 0) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() > 0 || keyboardNotes.containsKey(keyCode)) return true;
+            return startKeyboardNote(keyCode, offset) || super.dispatchKeyEvent(event);
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private static JSONObject fresh() throws JSONException {
@@ -156,6 +355,7 @@ public class Main extends Activity {
             }
             sync();
             nReset();
+            loadGemDsp();
         }
         view.invalidate();
     }
@@ -193,6 +393,147 @@ public class Main extends Activity {
             }
             nNotes(java.util.Arrays.copyOf(ev, count));
         }
+    }
+
+    private JSONObject gemDspState(int plugin) throws JSONException {
+        JSONObject root = project.optJSONObject("gemDsp");
+        if (root == null) { root = new JSONObject(); project.put("gemDsp", root); }
+        JSONObject state = root.optJSONObject(GEM_DSP_KEYS[plugin]);
+        if (state == null) {
+            state = new JSONObject().put("on", false).put("wet", gemDspWet[plugin]);
+            JSONArray params = new JSONArray();
+            for (float value : GEM_DSP_DEFAULTS[plugin]) params.put(value);
+            state.put("params", params);
+            root.put(GEM_DSP_KEYS[plugin], state);
+        }
+        JSONArray params = state.optJSONArray("params");
+        if (params == null) params = new JSONArray();
+        while (params.length() < GEM_DSP_DEFAULTS[plugin].length)
+            params.put(GEM_DSP_DEFAULTS[plugin][params.length()]);
+        state.put("params", params);
+        return state;
+    }
+
+    private boolean validGemDspValue(int plugin, int parameter, float value) {
+        return plugin >= 0 && plugin < GEM_DSP_KEYS.length
+                && parameter >= 0 && parameter < GEM_DSP_DEFAULTS[plugin].length
+                && Float.isFinite(value)
+                && value >= GEM_DSP_MIN[plugin][parameter]
+                && value <= GEM_DSP_MAX[plugin][parameter];
+    }
+
+    private void configureGemDsp(int plugin) throws JSONException {
+        JSONObject state = gemDspState(plugin);
+        JSONArray params = state.getJSONArray("params");
+        for (int i = 0; i < GEM_DSP_DEFAULTS[plugin].length; i++) {
+            float value = (float) params.optDouble(i, GEM_DSP_DEFAULTS[plugin][i]);
+            if (!validGemDspValue(plugin, i, value)) {
+                toast("Invalid saved " + GEM_DSP_NAMES[plugin] + " parameter; using its default");
+                value = GEM_DSP_DEFAULTS[plugin][i];
+                params.put(i, value);
+            }
+            nGemDspSet(plugin, i, value);
+        }
+        nGemDspApply(plugin);
+        gemDspEnabled[plugin] = state.optBoolean("on", false);
+        gemDspWet[plugin] = (float) Math.max(0, Math.min(1, state.optDouble("wet", gemDspWet[plugin])));
+    }
+
+    private void loadGemDsp() {
+        try {
+            for (int plugin = 0; plugin < GEM_DSP_KEYS.length; plugin++) {
+                nGemDspInit(plugin, 44100);
+                configureGemDsp(plugin);
+            }
+        } catch (JSONException e) {
+            toast("Could not load Gem-DSP settings: " + e.getMessage());
+        }
+    }
+
+    private void processGemDsp(short[] pcm, int count) {
+        for (int plugin = 0; plugin < GEM_DSP_KEYS.length; plugin++)
+            if (gemDspEnabled[plugin]) nGemDspProcess(plugin, gemDspWet[plugin], pcm, count);
+    }
+
+    private void showGemDspMenu() {
+        String[] options = new String[GEM_DSP_NAMES.length];
+        for (int i = 0; i < options.length; i++)
+            options[i] = (gemDspEnabled[i] ? "On · " : "Off · ") + GEM_DSP_NAMES[i];
+        new AlertDialog.Builder(this).setTitle("Gem-DSP")
+                .setItems(options, (dialog, which) -> editGemDspPlugin(which)).show();
+    }
+
+    private void editGemDspPlugin(int plugin) {
+        final JSONObject state;
+        try {
+            state = gemDspState(plugin);
+        } catch (JSONException e) {
+            toast("Could not open Gem-DSP settings: " + e.getMessage());
+            return;
+        }
+        JSONArray saved = state.optJSONArray("params");
+        CheckBox enabled = new CheckBox(this);
+        enabled.setText("Enabled");
+        enabled.setTextColor(0xffe8edf2);
+        enabled.setChecked(state.optBoolean("on", false));
+        EditText wet = new EditText(this);
+        wet.setSingleLine(true);
+        wet.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        wet.setHint("Wet mix (0–1)");
+        wet.setText(String.format(java.util.Locale.US, "%.2f",
+                Math.max(0, Math.min(1, state.optDouble("wet", gemDspWet[plugin])))));
+        EditText[] fields = new EditText[GEM_DSP_PARAMETERS[plugin].length];
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int padding = (int) (16 * getResources().getDisplayMetrics().density);
+        form.setPadding(padding, 0, padding, 0);
+        form.addView(enabled);
+        form.addView(wet);
+        for (int i = 0; i < fields.length; i++) {
+            TextView label = new TextView(this);
+            label.setText(GEM_DSP_PARAMETERS[plugin][i]);
+            label.setTextColor(0xffe8edf2);
+            form.addView(label);
+            EditText field = new EditText(this);
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    | InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setText(String.format(java.util.Locale.US, "%s",
+                    saved == null ? GEM_DSP_DEFAULTS[plugin][i]
+                            : (float) saved.optDouble(i, GEM_DSP_DEFAULTS[plugin][i])));
+            fields[i] = field;
+            form.addView(field);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(GEM_DSP_NAMES[plugin]).setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    try {
+                        float mix = Float.parseFloat(wet.getText().toString().trim());
+                        if (!Float.isFinite(mix) || mix < 0 || mix > 1)
+                            throw new IllegalArgumentException("Wet mix must be between 0 and 1");
+                        float[] values = new float[fields.length];
+                        for (int i = 0; i < fields.length; i++) {
+                            values[i] = Float.parseFloat(fields[i].getText().toString().trim());
+                            if (!validGemDspValue(plugin, i, values[i]))
+                                throw new IllegalArgumentException(GEM_DSP_PARAMETERS[plugin][i]
+                                        + " is outside its supported range");
+                        }
+                        checkpoint();
+                        JSONArray params = new JSONArray();
+                        for (float value : values) params.put(value);
+                        state.put("on", enabled.isChecked()).put("wet", mix).put("params", params);
+                        synchronized (lock) {
+                            configureGemDsp(plugin);
+                        }
+                        view.invalidate();
+                    } catch (IllegalArgumentException e) {
+                        toast("Invalid Gem-DSP setting: " + e.getMessage());
+                    } catch (JSONException e) {
+                        toast("Could not apply Gem-DSP settings: " + e.getMessage());
+                    }
+                }).show();
     }
 
     private static int wave(JSONObject c) {
@@ -377,6 +718,7 @@ public class Main extends Activity {
                         }
                     }
                 }
+                synchronized (lock) { processGemDsp(output, count); }
                 if (!playing) break;
                 mixMetronome(output, count);
                 t.write(output, 0, count);
@@ -419,7 +761,9 @@ public class Main extends Activity {
         getPreferences(MODE_PRIVATE).edit().putInt("top", s[12]).putInt("bottom", s[13])
                 .putInt("velocity", s[14]).putInt("oled", s[16]).putInt("zoom", s[17])
                 .putInt("latency", s[18]).putBoolean("song", songMode).putBoolean("loop", loopEnabled)
-                .putBoolean("metronome", metronome).putBoolean("countIn", countInEnabled).apply();
+                .putBoolean("metronome", metronome).putBoolean("countIn", countInEnabled)
+                .putBoolean("keyboardInput", keyboardInputEnabled)
+                .putBoolean("keyboardRecord", keyboardRecordEnabled).apply();
     }
 
     private void checkpoint() {
@@ -803,7 +1147,7 @@ public class Main extends Activity {
                 long remaining = frames;
                 while (remaining > 0) {
                     int count = (int) Math.min(pcm.length, remaining);
-                    synchronized (lock) { nRender(pcm, bpm10, swing, steps); }
+                    synchronized (lock) { nRender(pcm, bpm10, swing, steps); processGemDsp(pcm, count); }
                     for (int i = 0; i < count; i++) {
                         pcmBytes[i * 2] = (byte) pcm[i];
                         pcmBytes[i * 2 + 1] = (byte) (pcm[i] >>> 8);
@@ -986,7 +1330,7 @@ public class Main extends Activity {
                     long remaining = songWindowFrames(start, end, bpm10, swing);
                     while (remaining > 0) {
                         int count = (int) Math.min(pcm.length, remaining);
-                        synchronized (lock) { nRender(pcm, bpm10, swing, steps); }
+                        synchronized (lock) { nRender(pcm, bpm10, swing, steps); processGemDsp(pcm, count); }
                         writePcm16(out, pcm, pcmBytes, count);
                         remaining -= count;
                     }
@@ -995,7 +1339,7 @@ public class Main extends Activity {
                 long tail = tailFrames;
                 while (tail > 0) {
                     int count = (int) Math.min(pcm.length, tail);
-                    synchronized (lock) { nRender(pcm, bpm10, 0, 512); }
+                    synchronized (lock) { nRender(pcm, bpm10, 0, 512); processGemDsp(pcm, count); }
                     writePcm16(out, pcm, pcmBytes, count);
                     tail -= count;
                 }
@@ -1389,7 +1733,34 @@ public class Main extends Activity {
             new AlertDialog.Builder(this).setTitle("Tempo (40–240 BPM)").setView(bpm).setNegativeButton("Cancel", null)
                     .setPositiveButton("Set", (d, w) -> { try { double v = Double.parseDouble(bpm.getText().toString()); s[9] = (int)Math.round(Math.max(40, Math.min(240, v))*10); project.put("bpm", s[9]/10.0); view.invalidate(); } catch (Exception ignored) { toast("Enter a valid tempo"); } }).show();
         }
-        else if (id == 122) { s[19] = (s[19] + 1) % 51; project.put("swing",s[19]); }
+        else if (id == 122) {
+            EditText swing = new EditText(this);
+            swing.setInputType(InputType.TYPE_CLASS_NUMBER);
+            swing.setText(String.valueOf(s[19]));
+            new AlertDialog.Builder(this).setTitle("Swing (0–60%)").setView(swing)
+                    .setNegativeButton("Cancel", null).setPositiveButton("Set", (d, w) -> {
+                        try {
+                            int value = Integer.parseInt(swing.getText().toString().trim());
+                            if (value < 0 || value > 60) throw new NumberFormatException();
+                            s[19] = value;
+                            project.put("swing", value);
+                            view.invalidate();
+                        } catch (NumberFormatException e) {
+                            toast("Enter a whole-number swing value from 0 to 60");
+                        } catch (JSONException e) {
+                            toast("Could not save swing: " + e.getMessage());
+                        }
+                    }).show();
+        }
+        else if (id == 227) {
+            keyboardInputEnabled = !keyboardInputEnabled;
+            if (!keyboardInputEnabled) releaseKeyboardNotes();
+            saveUi(); view.invalidate();
+        }
+        else if (id == 228) {
+            keyboardRecordEnabled = !keyboardRecordEnabled;
+            saveUi(); view.invalidate();
+        }
         else if (id >= 150 && id <= 157) {
             JSONArray pats = project.getJSONArray("pats"); JSONObject current = pats.optJSONObject(pat);
             if (id == 150 || id == 151) {
@@ -1484,6 +1855,7 @@ public class Main extends Activity {
 
     @Override
     protected void onPause() {
+        releaseKeyboardNotes();
         super.onPause();
         halt();
         if (previewPlayer != null) {
@@ -1694,14 +2066,16 @@ public class Main extends Activity {
                     "Tap", "Swing", String.valueOf(s[19]),
                     "Pat " + (pat + 1), "Len", String.valueOf(s[6]),
                     "Undo", "Redo", metronome ? "Metro on" : "Metro", countInEnabled ? "Count-in on" : "Count-in",
-                    loopEnabled ? "Loop on" : "Loop", "Track", "Unsolo", "Viz"
+                    loopEnabled ? "Loop on" : "Loop", "Track", "Unsolo", "Viz",
+                    "Keys", keyboardInputEnabled ? "On" : "Off",
+                    "OTG Rec", keyboardRecordEnabled ? "On" : "Off"
             };
         }
 
         private int transportType(int item) {
             if (item == 1) return 2;
-            if (item == 3 || item == 6 || item == 9) return 0;
-            if (item == 4 || item == 7 || item == 10) return 3;
+            if (item == 3 || item == 6 || item == 9 || item == 19 || item == 21) return 0;
+            if (item == 4 || item == 7 || item == 10 || item == 20 || item == 22) return 3;
             if (item == 8) return 4;
             return 1;
         }
@@ -1723,6 +2097,8 @@ public class Main extends Activity {
                 case 16: return 180;
                 case 17: return 198;
                 case 18: return 226;
+                case 20: return 227;
+                case 22: return 228;
                 default: return -1;
             }
         }
@@ -2066,12 +2442,16 @@ public class Main extends Activity {
             float y = top + 24;
             paint.setColor(0xff12171c); canvas.drawRoundRect(x, y, x + width, y + 57, 4, 4, paint);
             paint.setColor(0xffffb238); canvas.drawText("Master", x + 10, y + 18, paint);
+            paint.setColor(0xff2c3948); canvas.drawRoundRect(x + width - 94, y + 5,
+                    x + width - 8, y + 23, 3, 3, paint);
+            paint.setColor(0xffe8edf2); paint.setTextSize(9);
+            canvas.drawText("Gem-DSP", x + width - 87, y + 17, paint);
             float master = (float) Math.max(0, Math.min(2, project.optDouble("master", 1)));
             paint.setColor(0xff2c3948); canvas.drawRoundRect(x + 10, y + 31, x + width - 10, y + 44, 5, 5, paint);
             paint.setColor(0xffffb238); canvas.drawRoundRect(x + 10, y + 31,
                     x + 10 + (width - 20) * master / 2f, y + 44, 5, 5, paint);
             paint.setColor(0xffe8edf2); paint.setTextSize(9);
-            canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", master * 100), x + width - 46, y + 21, paint);
+            canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", master * 100), x + width - 34, y + 54, paint);
             y += 65 - s[4];
             JSONArray channels = project.optJSONArray("ch");
             for (int i = 0; channels != null && i < channels.length(); i++) {
@@ -2335,7 +2715,8 @@ public class Main extends Activity {
             if (action == MotionEvent.ACTION_DOWN) {
                 checkpoint();
                 pageDownX = pageLastX = x; pageDownY = pageLastY = y;
-                pageDragging = false; pageTouchMode = y >= top + 24 && y < top + 81 ? 1 :
+                pageDragging = false; pageTouchMode = y >= top + 24 && y < top + 81
+                        ? x >= s[0] - 112 ? 3 : 1 :
                         y >= top + 89 ? 2 : 0;
                 return true;
             }
@@ -2351,7 +2732,10 @@ public class Main extends Activity {
                 if (!pageDragging) {
                     JSONArray channels = project.optJSONArray("ch");
                     float width = s[0] - 20;
-                    if (y >= top + 24 && y < top + 81) updateMixValue(x, y);
+                    if (y >= top + 24 && y < top + 81) {
+                        if (x >= s[0] - 112) showGemDspMenu();
+                        else updateMixValue(x, y);
+                    }
                     else if (y >= top + 89 && channels != null) {
                         int index = (int) Math.floor((y - (top + 89) + s[4]) / 58f);
                         if (index >= 0 && index < channels.length()) {

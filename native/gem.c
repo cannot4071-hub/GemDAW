@@ -14,7 +14,11 @@
 #endif
 #define BLK 512
 #define TAU 6.28318530717958647692f
+#if defined(__wasm__)
 #define EXP(n) __attribute__((export_name(n)))
+#else
+#define EXP(n)
+#endif
 
 static float BL[BLK], BR[BLK], FS = 48000.0f;
 EXP("l") float *gem_l(void) { return BL; }

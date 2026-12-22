@@ -48,12 +48,23 @@ for abi, zig_target, clang_name in targets:
     libdir = Path("out/lib") / abi
     libdir.mkdir(parents=True)
     obj = Path("out") / f"gui-{abi}.o"
+    gem_objects = []
     run("zig", "build-obj", "native/rc74/gui.zig", "-target", zig_target,
         "-O", "ReleaseSmall", "-fPIC", "-fcompiler-rt", "-fsingle-threaded",
         f"-femit-bin={obj}")
+    for unit in range(1, 5):
+        gem_obj = Path("out") / f"gem-{abi}-{unit}.o"
+        renames = [
+            f"-Dgem_{symbol}=gem_{symbol}_{unit}"
+            for symbol in ("init", "set", "apply", "process", "l", "r")
+        ]
+        run(ndk_bin / clang_name, "-c", "-std=c11", "-O3", "-fPIC",
+            "-DGEM_UNIT=" + str(unit), *renames, "native/gem.c", "-o", gem_obj)
+        gem_objects.append(gem_obj)
     run(ndk_bin / clang_name, "-shared", "-fPIC", "-O3", "-Wall", "-Wextra",
         "-Werror=implicit-function-declaration", "-D_FORTIFY_SOURCE=2",
-        "native/rc74/engine.c", obj, "-o", libdir / "librc74.so", "-lm",
+        "native/rc74/engine.c", "native/rc74/gem_dsp_jni.c", obj, *gem_objects,
+        "-o", libdir / "librc74.so", "-lm",
         "-Wl,--no-undefined", "-Wl,-z,max-page-size=16384")
 
 run("javac", "--release", "8", "-encoding", "utf-8", "-cp", jar,
