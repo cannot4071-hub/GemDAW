@@ -429,7 +429,7 @@ public class Main extends Activity {
             int end = at + (int)chunkLength;
             int[] cursor = {at};
             int tick = 0, runningStatus = 0;
-            HashMap<Integer, MidiOpenNote> opened = new HashMap<>();
+            HashMap<Integer, ArrayDeque<MidiOpenNote>> opened = new HashMap<>();
             while (cursor[0] < end) {
                 tick += midiVlq(data, cursor, end);
                 if (cursor[0] >= end) break;
@@ -458,9 +458,11 @@ public class Main extends Activity {
                 int pitch = data[cursor[0]++] & 127;
                 int velocity = needed == 2 ? data[cursor[0]++] & 127 : 0;
                 if (kind == 0x9 && velocity > 0) {
-                    opened.put(channel * 128 + pitch, new MidiOpenNote(tick, velocity));
+                    opened.computeIfAbsent(channel * 128 + pitch, key -> new ArrayDeque<>()).addLast(new MidiOpenNote(tick, velocity));
                 } else if (kind == 0x8 || (kind == 0x9 && velocity == 0)) {
-                    MidiOpenNote start = opened.remove(channel * 128 + pitch);
+                    ArrayDeque<MidiOpenNote> queue = opened.get(channel * 128 + pitch);
+                    MidiOpenNote start = queue == null ? null : queue.pollFirst();
+                    if (queue != null && queue.isEmpty()) opened.remove(channel * 128 + pitch);
                     if (start != null && tick > start.tick) {
                         double ticksPerStep = division / 4.0;
                         int step = (int)Math.round(start.tick / ticksPerStep);
