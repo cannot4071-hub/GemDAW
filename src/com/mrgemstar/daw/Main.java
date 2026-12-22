@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.*;
 import android.media.*;
 import android.net.Uri;
@@ -15,6 +17,7 @@ import android.text.InputType;
 import org.json.*;
 import java.io.*;
 import java.nio.*;
+import java.util.*;
 
 /** rc74: native shell, no WebView. The project stays as the original JSON so unknown fields survive. */
 public class Main extends Activity {
@@ -81,6 +84,7 @@ public class Main extends Activity {
             s[10] = -1;
             s[3] = s[4] = 0;
             s[5] = Math.min(64, ch.length());
+            s[21] = Math.max(0, Math.min(s[21], Math.max(0, s[5] - 1)));
             s[9] = (int) Math.round(Math.max(40, Math.min(240, p.optDouble("bpm", 120))) * 10);
             s[19] = p.optInt("swing", 0); s[20] = pat;
             for (int i = 0; i < 64; i++) {
@@ -216,6 +220,7 @@ public class Main extends Activity {
         synchronized (lock) {
             JSONArray ch = project.getJSONArray("ch");
             if (from < 0 || to < 0 || from >= ch.length() || to >= ch.length() || from == to) return;
+            int selectedNoteTrack = s[10];
             JSONObject moved = ch.getJSONObject(from);
             ch.remove(from); ch.put(to, moved);
             JSONArray pats = project.getJSONArray("pats");
@@ -230,8 +235,60 @@ public class Main extends Activity {
                 }
                 pats.put(p, reordered);
             }
+            if (selectedNoteTrack == from) s[10] = to;
+            else if (from < to && selectedNoteTrack > from && selectedNoteTrack <= to) s[10]--;
+            else if (from > to && selectedNoteTrack >= to && selectedNoteTrack < from) s[10]++;
             s[21] = to; sync();
         }
+    }
+
+    private void renameTrack() throws JSONException {
+        JSONArray ch = project.getJSONArray("ch");
+        int index = Math.max(0, Math.min(s[21], ch.length() - 1));
+        JSONObject channel = ch.optJSONObject(index);
+        if (channel == null) return;
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setText(channel.optString("name", "Track " + (index + 1)));
+        new AlertDialog.Builder(this).setTitle("Rename track").setView(name)
+                .setNegativeButton("Cancel", null).setPositiveButton("Save", (d, w) -> {
+                    String value = name.getText().toString().trim();
+                    if (!value.isEmpty()) try { channel.put("name", value); view.invalidate(); }
+                    catch (JSONException ignored) { }
+                }).show();
+    }
+
+    private void duplicateTrack() throws JSONException {
+        JSONArray ch = project.getJSONArray("ch");
+        int from = Math.max(0, Math.min(s[21], ch.length() - 1));
+        if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+        JSONObject source = ch.optJSONObject(from);
+        if (source == null || "sample".equals(source.optString("type")) || "audio".equals(source.optString("type"))) {
+            toast("Duplicate is available for instrument tracks"); return;
+        }
+        JSONObject duplicate = new JSONObject(source.toString());
+        duplicate.put("name", source.optString("name", "Track") + " copy");
+        ch.put(duplicate);
+        int target = ch.length() - 1;
+        JSONArray pats = project.getJSONArray("pats");
+        for (int i = 0; i < pats.length(); i++) {
+            JSONObject pattern = pats.optJSONObject(i);
+            if (pattern != null && pattern.has(String.valueOf(from)))
+                pattern.put(String.valueOf(target), new JSONArray(pattern.getJSONArray(String.valueOf(from)).toString()));
+        }
+        s[5] = Math.min(64, ch.length()); s[21] = target;
+        if (s[11] == 1) s[10] = target;
+        sync(); view.invalidate(); toast("Instrument track duplicated");
+    }
+
+    private void toggleTrackMute() throws JSONException {
+        JSONArray ch = project.getJSONArray("ch");
+        int index = Math.max(0, Math.min(s[21], ch.length() - 1));
+        JSONObject channel = ch.optJSONObject(index);
+        if (channel == null) return;
+        boolean muted = !channel.optBoolean("mute", false);
+        channel.put("mute", muted); sync(); view.invalidate();
+        toast((muted ? "Muted " : "Unmuted ") + channel.optString("name", "track"));
     }
 
     private void notebook() throws JSONException {
@@ -242,19 +299,245 @@ public class Main extends Activity {
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setText(meta.optString("notes", ""));
         new AlertDialog.Builder(this).setTitle("Session notebook").setView(input)
-                .setNegativeButton("Cancel", null).setPositiveButton("Save", (d, w) -> {
+                .setNeutralButton("Copy", (d, w) -> {
+                    String notes = input.getText().toString();
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("GemDAW session notes", notes));
+                    toast("Notebook copied");
+                })
+                .setNegativeButton("Clear", (d, w) -> new AlertDialog.Builder(this)
+                        .setTitle("Clear notebook?").setMessage("This removes the notes stored in this project.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Clear", (cd, cw) -> {
+                            targetMeta.remove("notes"); targetMeta.remove("notesUpdated"); view.invalidate(); toast("Notebook cleared");
+                        }).show())
+                .setPositiveButton("Save", (d, w) -> {
                     try { targetMeta.put("notes", input.getText().toString()); targetMeta.put("notesUpdated", System.currentTimeMillis()); }
                     catch (JSONException ignored) { }
-                    view.invalidate();
+                    view.invalidate(); toast("Notebook saved");
                 }).show();
     }
 
-    private void addMarker() throws JSONException {
-        JSONArray marks = project.optJSONArray("markers");
-        if (marks == null) { marks = new JSONArray(); project.put("markers", marks); }
-        JSONObject marker = new JSONObject().put("name", "Marker " + (marks.length() + 1))
-                .put("step", Math.max(0, s[7]));
-        marks.put(marker); toast("Marker added at step " + s[7]);
+    private JSONArray markerList() throws JSONException {
+        JSONArray markers = project.optJSONArray("markers");
+        if (markers == null) { markers = new JSONArray(); project.put("markers", markers); }
+        return markers;
+    }
+
+    private void sortMarkers() throws JSONException {
+        JSONArray markers = markerList();
+        ArrayList<JSONObject> ordered = new ArrayList<>();
+        for (int i = 0; i < markers.length(); i++) {
+            JSONObject marker = markers.optJSONObject(i); if (marker != null) ordered.add(marker);
+        }
+        Collections.sort(ordered, (a, b) -> Integer.compare(a.optInt("step"), b.optInt("step")));
+        JSONArray sorted = new JSONArray(); for (JSONObject marker : ordered) sorted.put(marker);
+        project.put("markers", sorted);
+    }
+
+    private void addMarkerAt(int step) throws JSONException {
+        JSONArray marks = markerList();
+        EditText name = new EditText(this); name.setSingleLine(true);
+        name.setText(step == 0 ? "Intro" : "Marker " + (marks.length() + 1));
+        new AlertDialog.Builder(this).setTitle("Add arrangement marker").setMessage("Bar " + (step / 16 + 1) + " · beat " + (step % 16 / 4 + 1))
+                .setView(name).setNegativeButton("Cancel", null).setPositiveButton("Add", (d, w) -> {
+                    String value = name.getText().toString().trim();
+                    if (value.isEmpty()) value = "Marker " + (marks.length() + 1);
+                    try {
+                        marks.put(new JSONObject().put("name", value).put("step", Math.max(0, step)).put("id", "m" + System.currentTimeMillis()));
+                        sortMarkers(); view.invalidate(); toast("Marker added");
+                    } catch (JSONException ignored) { toast("Could not add marker"); }
+                }).show();
+    }
+
+    private void manageMarkers() throws JSONException {
+        JSONArray marks = markerList();
+        if (marks.length() == 0) { toast("No arrangement markers yet"); return; }
+        String[] entries = new String[marks.length()];
+        for (int i = 0; i < marks.length(); i++) {
+            JSONObject marker = marks.optJSONObject(i);
+            int step = marker == null ? 0 : Math.max(0, marker.optInt("step"));
+            entries[i] = (marker == null ? "Marker" : marker.optString("name", "Marker"))
+                    + "  ·  Bar " + (step / 16 + 1) + " beat " + (step % 16 / 4 + 1);
+        }
+        new AlertDialog.Builder(this).setTitle("Arrangement markers").setItems(entries, (d, index) -> {
+            JSONObject marker = marks.optJSONObject(index); if (marker == null) return;
+            new AlertDialog.Builder(this).setTitle(marker.optString("name", "Marker"))
+                    .setItems(new String[]{"Rename", "Delete"}, (od, choice) -> {
+                        if (choice == 0) {
+                            EditText name = new EditText(this); name.setSingleLine(true); name.setText(marker.optString("name", "Marker"));
+                            new AlertDialog.Builder(this).setTitle("Rename marker").setView(name)
+                                    .setNegativeButton("Cancel", null).setPositiveButton("Save", (rd, rw) -> {
+                                        String value = name.getText().toString().trim();
+                                        if (!value.isEmpty()) try { marker.put("name", value); sortMarkers(); view.invalidate(); }
+                                        catch (JSONException ignored) { }
+                                    }).show();
+                        } else new AlertDialog.Builder(this).setTitle("Delete marker?")
+                                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (rd, rw) -> {
+                                    try { markerList().remove(index); view.invalidate(); toast("Marker deleted"); }
+                                    catch (JSONException ignored) { }
+                                }).show();
+                    }).show();
+        }).show();
+    }
+
+    private static final class MidiNote {
+        final int step, pitch, length, velocity;
+        MidiNote(int step, int pitch, int length, int velocity) {
+            this.step = step; this.pitch = pitch; this.length = length; this.velocity = velocity;
+        }
+    }
+    private static final class MidiOpenNote {
+        final int tick, velocity;
+        MidiOpenNote(int tick, int velocity) { this.tick = tick; this.velocity = velocity; }
+    }
+    private static int midiU16(byte[] data, int at) throws IOException {
+        if (at < 0 || at + 2 > data.length) throw new IOException("Truncated MIDI header");
+        return ((data[at] & 255) << 8) | (data[at + 1] & 255);
+    }
+    private static long midiU32(byte[] data, int at) throws IOException {
+        if (at < 0 || at + 4 > data.length) throw new IOException("Truncated MIDI chunk");
+        return ((long)(data[at] & 255) << 24) | ((long)(data[at + 1] & 255) << 16)
+                | ((long)(data[at + 2] & 255) << 8) | (long)(data[at + 3] & 255);
+    }
+    private static int midiVlq(byte[] data, int[] cursor, int end) throws IOException {
+        int value = 0;
+        for (int i = 0; i < 4; i++) {
+            if (cursor[0] >= end) throw new IOException("Truncated MIDI variable integer");
+            int b = data[cursor[0]++] & 255;
+            value = (value << 7) | (b & 127);
+            if ((b & 128) == 0) return value;
+        }
+        throw new IOException("Invalid MIDI variable integer");
+    }
+    private static List<MidiNote> parseMidi(byte[] data) throws IOException {
+        if (data == null || data.length < 14 || data.length > 25 * 1024 * 1024
+                || data[0] != 'M' || data[1] != 'T' || data[2] != 'h' || data[3] != 'd')
+            throw new IOException("Not a standard MIDI file");
+        long headerLength = midiU32(data, 4);
+        if (headerLength < 6 || headerLength > data.length - 8) throw new IOException("Invalid MIDI header");
+        int format = midiU16(data, 8), trackCount = midiU16(data, 10), division = midiU16(data, 12);
+        if (format > 1 || trackCount < 1) throw new IOException("Only MIDI formats 0 and 1 are supported");
+        if (division == 0 || (division & 0x8000) != 0) throw new IOException("SMPTE MIDI timing is not supported");
+        int at = 8 + (int)headerLength;
+        ArrayList<MidiNote> notes = new ArrayList<>();
+        for (int track = 0; track < trackCount && at + 8 <= data.length; track++) {
+            if (data[at] != 'M' || data[at + 1] != 'T' || data[at + 2] != 'r' || data[at + 3] != 'k')
+                throw new IOException("Missing MIDI track chunk");
+            long chunkLength = midiU32(data, at + 4);
+            at += 8;
+            if (chunkLength > data.length - at) throw new IOException("Truncated MIDI track");
+            int end = at + (int)chunkLength;
+            int[] cursor = {at};
+            int tick = 0, runningStatus = 0;
+            HashMap<Integer, MidiOpenNote> opened = new HashMap<>();
+            while (cursor[0] < end) {
+                tick += midiVlq(data, cursor, end);
+                if (cursor[0] >= end) break;
+                int status = data[cursor[0]] & 255;
+                if (status >= 128) { runningStatus = status; cursor[0]++; }
+                else if (runningStatus != 0) status = runningStatus;
+                else throw new IOException("MIDI running status without a status byte");
+                if (status == 0xff) {
+                    if (cursor[0] >= end) throw new IOException("Truncated MIDI meta event");
+                    cursor[0]++;
+                    int length = midiVlq(data, cursor, end);
+                    if (length > end - cursor[0]) throw new IOException("Truncated MIDI meta payload");
+                    cursor[0] += length; runningStatus = 0;
+                    continue;
+                }
+                if (status == 0xf0 || status == 0xf7) {
+                    int length = midiVlq(data, cursor, end);
+                    if (length > end - cursor[0]) throw new IOException("Truncated MIDI system-exclusive event");
+                    cursor[0] += length; runningStatus = 0;
+                    continue;
+                }
+                if (status >= 0xf0) throw new IOException("Unsupported MIDI system event");
+                int kind = status >> 4, channel = status & 15;
+                int needed = (kind == 0xc || kind == 0xd) ? 1 : 2;
+                if (cursor[0] + needed > end) throw new IOException("Truncated MIDI channel event");
+                int pitch = data[cursor[0]++] & 127;
+                int velocity = needed == 2 ? data[cursor[0]++] & 127 : 0;
+                if (kind == 0x9 && velocity > 0) {
+                    opened.put(channel * 128 + pitch, new MidiOpenNote(tick, velocity));
+                } else if (kind == 0x8 || (kind == 0x9 && velocity == 0)) {
+                    MidiOpenNote start = opened.remove(channel * 128 + pitch);
+                    if (start != null && tick > start.tick) {
+                        double ticksPerStep = division / 4.0;
+                        int step = (int)Math.round(start.tick / ticksPerStep);
+                        int finish = (int)Math.round(tick / ticksPerStep);
+                        int length = Math.max(1, finish - step);
+                        if (step < 512) notes.add(new MidiNote(step, pitch, Math.min(length, 512 - step), start.velocity));
+                    }
+                }
+            }
+            at = end;
+        }
+        Collections.sort(notes, (a, b) -> a.step == b.step ? Integer.compare(a.pitch, b.pitch) : Integer.compare(a.step, b.step));
+        return notes;
+    }
+
+    private void chooseMidiFile() {
+        if (s[11] != 1 || s[10] < 0 || s[10] >= s[5]) {
+            toast("Open Notes and select an instrument track before importing MIDI"); return;
+        }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/midi", "audio/x-midi", "application/x-midi", "application/octet-stream"});
+        pick.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        startActivityForResult(pick, 4);
+    }
+
+    private void finishMidiImport(Uri uri) throws Exception {
+        if (s[11] != 1 || s[10] < 0 || s[10] >= s[5]) {
+            toast("Select an instrument track in Notes before importing MIDI"); return;
+        }
+        byte[] bytes;
+        try (InputStream in = getContentResolver().openInputStream(uri)) { bytes = bytes(in); }
+        final List<MidiNote> parsed = parseMidi(bytes);
+        if (parsed.isEmpty()) { toast("The MIDI file contains no complete note events"); return; }
+        int track = s[10];
+        JSONArray patterns = project.getJSONArray("pats");
+        JSONObject currentPattern = patterns.optJSONObject(pat);
+        if (currentPattern == null) { currentPattern = new JSONObject(); patterns.put(pat, currentPattern); }
+        JSONArray current = currentPattern.optJSONArray(String.valueOf(track));
+        if (current != null && current.length() > 0) {
+            new AlertDialog.Builder(this).setTitle("Import MIDI")
+                    .setMessage("Import " + parsed.size() + " notes into " + project.getJSONArray("ch").getJSONObject(track).optString("name") + "?\n\nReplace existing notes or add on top?")
+                    .setNegativeButton("Cancel", null)
+                    .setNeutralButton("Add on top", (d, w) -> applyMidiNotes(parsed, track, false))
+                    .setPositiveButton("Replace", (d, w) -> applyMidiNotes(parsed, track, true)).show();
+        } else applyMidiNotes(parsed, track, true);
+    }
+
+    private void applyMidiNotes(List<MidiNote> parsed, int track, boolean replace) {
+        try {
+            JSONArray patterns = project.getJSONArray("pats");
+            JSONObject pattern = patterns.optJSONObject(pat);
+            if (pattern == null) { pattern = new JSONObject(); patterns.put(pat, pattern); }
+            JSONArray old = pattern.optJSONArray(String.valueOf(track));
+            JSONArray out = new JSONArray();
+            HashSet<String> seen = new HashSet<>();
+            if (!replace && old != null) for (int i = 0; i < old.length(); i++) {
+                JSONArray note = old.optJSONArray(i); if (note == null || note.length() < 3) continue;
+                out.put(note); seen.add(note.optInt(0) + ":" + note.optInt(1));
+            }
+            int maxEnd = 16, added = 0;
+            for (MidiNote note : parsed) {
+                String key = note.step + ":" + note.pitch;
+                maxEnd = Math.max(maxEnd, Math.min(512, note.step + note.length));
+                if (!seen.add(key)) continue;
+                out.put(new JSONArray().put(note.step).put(note.pitch).put(note.length).put(note.velocity / 127.0));
+                added++;
+            }
+            pattern.put(String.valueOf(track), out);
+            JSONArray lens = project.optJSONArray("lens");
+            if (lens == null) { lens = new JSONArray(); project.put("lens", lens); }
+            while (lens.length() < project.getJSONArray("pats").length()) lens.put(16);
+            int needed = Math.min(512, Math.max(16, ((maxEnd + 15) / 16) * 16));
+            int existingLength = Math.max(16, Math.min(512, lens.optInt(pat, 16)));
+            lens.put(pat, Math.max(existingLength, needed));
+            sync(); view.invalidate();
+            toast("Imported " + added + " MIDI notes into " + project.getJSONArray("ch").getJSONObject(track).optString("name"));
+        } catch (Exception e) { toast("Could not apply MIDI notes: " + e.getMessage()); }
     }
 
     private void tap(int id) throws JSONException {
@@ -266,6 +549,7 @@ public class Main extends Activity {
                     s[10] = -1;
                     for (int i = 0; i < s[5]; i++) if (wave(project.getJSONArray("ch").optJSONObject(i)) != 0) { s[10] = i; break; }
                 }
+                if (s[10] >= 0) s[21] = s[10];
             } else s[10] = -1;
         }
         else if (id == 130) { s[12] = s[12] == 0 ? 1 : 0; saveUi(); }
@@ -277,8 +561,8 @@ public class Main extends Activity {
             else if (id == 142) s[15] = 4;
             else if (id == 143) s[15] = 5;
             else if (id == 144) s[15] = 6;
-            else if (id == 145) s[15] = 3;
-            else if (id == 146) s[15] = 7;
+            else if (id == 145) s[15] = 7;
+            else if (id == 146) s[15] = 3;
         }
         else if (id == 160) { s[15] = 0; startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2); }
         else if (id == 161) { s[15] = 0; startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "song.GemDAW"), 3); }
@@ -290,17 +574,40 @@ public class Main extends Activity {
                         try { halt(); load(fresh()); } catch (JSONException ignored) { }
                     }).show();
         }
+        else if (id == 164) { s[15] = 0; chooseMidiFile(); }
         else if (id == 170) { s[16] = s[16] == 0 ? 1 : 0; saveUi(); }
         else if (id == 171) { s[17] = Math.max(75, s[17] - 5); saveUi(); }
         else if (id == 172) { s[17] = Math.min(150, s[17] + 5); saveUi(); }
         else if (id == 173) { s[18] = s[18] == 0 ? 1 : 0; saveUi(); toast(s[18] == 0 ? "Low latency · restart playback to apply" : "Power saving latency · restart playback to apply"); }
         else if (id == 174) { s[15] = 0; }
-        else if (id == 180) { if (s[5] > 0) s[21] = (s[21] + 1) % s[5]; }
+        else if (id == 180) {
+            if (s[5] > 0) {
+                int start = Math.max(0, Math.min(s[21], s[5] - 1));
+                for (int n = 1; n <= s[5]; n++) {
+                    int candidate = (start + n) % s[5];
+                    if (s[11] != 1 || wave(project.getJSONArray("ch").optJSONObject(candidate)) != 0) {
+                        s[21] = candidate; if (s[11] == 1) s[10] = candidate; break;
+                    }
+                }
+            }
+        }
         else if (id == 181) { if (s[21] > 0) moveTrack(s[21], s[21] - 1); }
         else if (id == 182) { if (s[21] >= 0 && s[21] < s[5] - 1) moveTrack(s[21], s[21] + 1); }
-        else if (id == 190) { addMarker(); }
+        else if (id == 183) { s[15] = 0; renameTrack(); }
+        else if (id == 184) { s[15] = 0; duplicateTrack(); }
+        else if (id == 185) { s[15] = 0; toggleTrackMute(); }
+        else if (id == 190) { s[15] = 0; addMarkerAt(Math.max(0, s[7])); }
+        else if (id == 193) { s[15] = 0; addMarkerAt(0); }
+        else if (id == 194) { s[15] = 0; manageMarkers(); }
         else if (id == 191) { s[15] = 0; notebook(); }
-        else if (id == 192) { JSONObject m = project.optJSONObject("meta"); if (m != null) m.remove("notes"); toast("Notebook cleared"); }
+        else if (id == 192) {
+            s[15] = 0;
+            new AlertDialog.Builder(this).setTitle("Clear notebook?").setMessage("This removes the notes stored in this project.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Clear", (d, w) -> {
+                        JSONObject m = project.optJSONObject("meta"); if (m != null) { m.remove("notes"); m.remove("notesUpdated"); }
+                        view.invalidate(); toast("Notebook cleared");
+                    }).show();
+        }
         else if (id == 199) { s[15] = 0; }
         else if (id == 120) {
             JSONArray pats = project.optJSONArray("pats");
@@ -383,7 +690,9 @@ public class Main extends Activity {
                 JSONObject p = new JSONObject(text(getContentResolver().openInputStream(uri)));
                 halt();
                 load(p);
-            } else {
+            } else if (request == 4) {
+                finishMidiImport(uri);
+            } else if (request == 3) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                     out.write(project.toString().getBytes("UTF-8"));
                 }
@@ -446,12 +755,13 @@ public class Main extends Activity {
                 case 340: return "File"; case 341: return "Settings"; case 342: return "Track manager"; case 343: return "Markers"; case 344: return "Notebook"; case 345: return "Credits"; case 346: return "Export"; case 347: return "Close";
                 case 350: return "New pattern"; case 351: return "Clone"; case 352: return "Delete"; case 353: return "Fill 1/4"; case 354: return "Fill 1/8"; case 355: return "Fill 1/16"; case 356: return "Clear"; case 357: return "Velocity";
                 case 360: return "File"; case 361: return "Settings"; case 362: return "Credits"; case 363: return "Track manager"; case 364: return "Arrangement markers"; case 365: return "Session notebook"; case 366: return "Export"; case 367: return "New project"; case 369: return "Close";
-                case 370: return "Open project…"; case 371: return "Save project…"; case 372: return "Export…"; case 373: return "New project…"; case 374: return "Project files remain local to this device.";
+                case 370: return "Open project…"; case 371: return "Save project…"; case 372: return "Export…"; case 373: return "New project…"; case 374: return "Project files remain local to this device."; case 375: return "Import MIDI into selected Notes track…";
                 case 380: return "OLED mode: " + (s[16] != 0 ? "On" : "Off"); case 381: return "Interface zoom −"; case 382: return "Interface zoom +"; case 383: return "Audio latency: " + (s[18] == 0 ? "Low" : "Power saving"); case 384: return "Close settings";
                 case 390: return "it's all Mr Gem Star\nsource: trust me bro"; case 391: return "OK";
                 case 600: { JSONObject c = project.optJSONArray("ch").optJSONObject(Math.max(0, Math.min(s[21], s[5]-1))); return "Selected: " + (c == null ? "none" : c.optString("name")) + " · next"; }
                 case 601: return "Move selected track up"; case 602: return "Move selected track down";
-                case 710: return "Add marker at playback cursor"; case 711: { JSONArray a = project.optJSONArray("markers"); return "Saved markers: " + (a == null ? 0 : a.length()); }
+                case 603: return "Rename selected track"; case 604: return "Duplicate selected instrument"; case 605: { JSONObject c = project.optJSONArray("ch").optJSONObject(Math.max(0, Math.min(s[21], s[5]-1))); return c != null && c.optBoolean("mute") ? "Unmute selected track" : "Mute selected track"; }
+                case 710: return "Add marker at playback cursor"; case 711: { JSONArray a = project.optJSONArray("markers"); return "Saved markers: " + (a == null ? 0 : a.length()); } case 712: return "Add marker at bar 1"; case 713: return "Manage, rename or delete markers";
                 case 720: return "Edit notebook"; case 721: return "Clear notebook";
                 case 730: return "Export audio"; case 731: return "Audio export is part of a later native port step.";
                 case 740: return "Start a new project? Current unsaved work is kept until confirmed."; case 741: return "Create new project"; case 742: return "Cancel";
