@@ -42,7 +42,7 @@ Path("out/classes").mkdir(parents=True)
 # Zig and NDK Clang must target the same Android ABI/API level.
 targets = (
     ("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android26-clang"),
-    ("armeabi-v7a", "arm-linux-androideabi", "armv7a-linux-androideabi26-clang"),
+    ("armeabi-v7a", "arm-linux-android", "armv7a-linux-androideabi26-clang"),
 )
 for abi, zig_target, clang_name in targets:
     libdir = Path("out/lib") / abi
