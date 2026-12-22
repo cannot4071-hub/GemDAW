@@ -1928,6 +1928,24 @@ public class Main extends Activity {
         private final Set<String> browserFavorites = new HashSet<>();
         private final LinkedHashSet<String> browserRecent = new LinkedHashSet<>();
         private boolean pageDragging;
+        private int rollTool;
+        private float rollZoom = 1f, rollScrollX, rollScrollY;
+        private float rollToolbarScroll;
+        private float rollTop, rollGridTop, rollGridHeight, rollBottom, rollLeft, rollStepWidth, rollRowHeight;
+        private float mixScrollX;
+        private float mixDownScrollX;
+        private int mixTouchIndex = -1;
+        private JSONArray rollDragNote;
+        private int rollDragMode, rollDragStep, rollDragPitch, rollDragLength;
+        private int rollToolbarItem = -1, rollClipboardStart;
+        private float rollDownX, rollDownY, rollLastX, rollLastY;
+        private boolean rollSelectBox;
+        private boolean rollToolbarMoved;
+        private final ArrayList<JSONArray> rollDragGroup = new ArrayList<>();
+        private final IdentityHashMap<JSONArray, int[]> rollOriginalGroup = new IdentityHashMap<>();
+        private boolean rollCheckpointed;
+        private final Set<JSONArray> rollSelection = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final ArrayList<float[]> rollClipboard = new ArrayList<>();
 
         Surface(Context c) {
             super(c);
@@ -2436,53 +2454,79 @@ public class Main extends Activity {
         }
 
         private void drawMixPage(Canvas canvas) {
-            float top = pageTop(), bottom = pageBottom(), x = 10, width = s[0] - 20;
-            paint.setColor(0xffe8edf2); paint.setTextSize(14);
-            canvas.drawText("Mixer", x, top + 14, paint);
-            float y = top + 24;
-            paint.setColor(0xff12171c); canvas.drawRoundRect(x, y, x + width, y + 57, 4, 4, paint);
-            paint.setColor(0xffffb238); canvas.drawText("Master", x + 10, y + 18, paint);
-            paint.setColor(0xff2c3948); canvas.drawRoundRect(x + width - 94, y + 5,
-                    x + width - 8, y + 23, 3, 3, paint);
-            paint.setColor(0xffe8edf2); paint.setTextSize(9);
-            canvas.drawText("Gem-DSP", x + width - 87, y + 17, paint);
-            float master = (float) Math.max(0, Math.min(2, project.optDouble("master", 1)));
-            paint.setColor(0xff2c3948); canvas.drawRoundRect(x + 10, y + 31, x + width - 10, y + 44, 5, 5, paint);
-            paint.setColor(0xffffb238); canvas.drawRoundRect(x + 10, y + 31,
-                    x + 10 + (width - 20) * master / 2f, y + 44, 5, 5, paint);
-            paint.setColor(0xffe8edf2); paint.setTextSize(9);
-            canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", master * 100), x + width - 34, y + 54, paint);
-            y += 65 - s[4];
+            float top = pageTop() + 2, bottom = pageBottom();
             JSONArray channels = project.optJSONArray("ch");
-            for (int i = 0; channels != null && i < channels.length(); i++) {
-                JSONObject channel = channels.optJSONObject(i);
-                if (channel == null) continue;
-                float rowY = y + i * 58;
-                if (rowY + 54 < top + 87 || rowY > bottom) continue;
-                paint.setColor(i == s[21] ? 0xff263544 : 0xff1e2630);
-                canvas.drawRoundRect(x, rowY, x + width, rowY + 52, 4, 4, paint);
-                paint.setColor(0xffe8edf2); paint.setTextSize(11);
-                String name = channel.optString("name", "Track " + (i + 1));
-                canvas.save(); canvas.clipRect(x + 8, rowY, x + width - 116, rowY + 24);
-                canvas.drawText(name, x + 10, rowY + 17, paint); canvas.restore();
-                paint.setTextSize(9);
-                drawMixToggle(canvas, x + width - 106, rowY + 4, "M", channel.optBoolean("mute"));
-                drawMixToggle(canvas, x + width - 56, rowY + 4, "S", channel.optBoolean("solo"));
-                float sx = x + 12, ex = x + width - 12, sy = rowY + 34;
-                paint.setColor(0xff2c3948); canvas.drawRoundRect(sx, sy, ex, sy + 9, 4, 4, paint);
-                float level = (float) Math.max(0, Math.min(4, channel.optDouble("vol", .8))) / 4f;
-                paint.setColor(i == s[21] ? 0xffffb238 : 0xff62a8ff);
-                canvas.drawRoundRect(sx, sy, sx + (ex - sx) * level, sy + 9, 4, 4, paint);
-                paint.setColor(0xff9aa9b8);
-                canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", level * 400), ex - 30, rowY + 19, paint);
+            int count = 1 + (channels == null ? 0 : channels.length());
+            float stripWidth = 112, stride = 118;
+            mixScrollX = Math.max(0, Math.min(Math.max(0, count * stride + 2 - s[0]), mixScrollX));
+            canvas.save();
+            canvas.clipRect(0, top, s[0], bottom);
+            for (int index = 0; index < count; index++) {
+                boolean master = index == 0;
+                JSONObject channel = master ? null : channels.optJSONObject(index - 1);
+                if (!master && channel == null) continue;
+                float x = 8 + index * stride - mixScrollX;
+                if (x + stripWidth < 0 || x > s[0]) continue;
+                int color = master ? 0xffffb238 : mixTrackColor(index - 1);
+                paint.setColor(0xff12171c);
+                canvas.drawRect(x, top, x + stripWidth, bottom, paint);
+                paint.setColor(color);
+                canvas.drawRect(x, top, x + stripWidth, top + 3, paint);
+                if (!master && index - 1 == s[21]) {
+                    canvas.drawRect(x, top + 3, x + 1, bottom, paint);
+                    canvas.drawRect(x + stripWidth - 1, top + 3, x + stripWidth, bottom, paint);
+                }
+                paint.setColor(0xffe8edf2); paint.setTextSize(12);
+                canvas.save();
+                canvas.clipRect(x + 6, top + 5, x + stripWidth - 6, top + 24);
+                canvas.drawText(master ? "Master" : channel.optString("name", "Track " + index),
+                        x + 7, top + 19, paint);
+                canvas.restore();
+                if (master) {
+                    pageButton(canvas, "Gem-DSP", x + 6, top + 28, stripWidth - 12, false);
+                } else {
+                    drawMixToggle(canvas, x + 6, top + 28, "M", channel.optBoolean("mute"));
+                    drawMixToggle(canvas, x + 43, top + 28, "S", channel.optBoolean("solo"));
+                }
+                float faderTop = top + 62, faderBottom = Math.min(bottom - 38, faderTop + 140);
+                float faderHeight = Math.max(1, faderBottom - faderTop);
+                float value = (float) (master ? project.optDouble("master", 1)
+                        : channel.optDouble("vol", .8));
+                float maximum = master ? 2 : 4;
+                value = Math.max(0, Math.min(maximum, value));
+                float fillTop = faderBottom - faderHeight * value / maximum;
+                paint.setColor(0xff0e1318);
+                canvas.drawRoundRect(x + 34, faderTop, x + 42, faderBottom, 4, 4, paint);
+                paint.setColor(color);
+                canvas.drawRoundRect(x + 34, fillTop, x + 42, faderBottom, 4, 4, paint);
+                paint.setColor(0xff2c3948);
+                canvas.drawRoundRect(x + 26, fillTop - 5, x + 50, fillTop + 5, 3, 3, paint);
+                paint.setColor(0xff0e1318);
+                canvas.drawRect(x + 84, faderTop, x + 90, faderBottom, paint);
+                paint.setColor(0xff7ad97a);
+                canvas.drawRect(x + 84, fillTop, x + 90, faderBottom, paint);
+                paint.setColor(0xff8b9bab); paint.setTextSize(10);
+                canvas.drawText("Vol", x + 8, faderTop + 8, paint);
+                canvas.drawText(String.format(java.util.Locale.US, "%.0f%%",
+                        value * 100), x + 54, faderTop + 8, paint);
+                if (!master && channel.optBoolean("solo")) {
+                    paint.setColor(0xffffb238);
+                    canvas.drawRect(x + 2, top + 3, x + 4, bottom, paint);
+                }
             }
+            canvas.restore();
         }
 
         private void drawMixToggle(Canvas canvas, float x, float y, String label, boolean on) {
             paint.setColor(on ? 0xffffb238 : 0xff2c3948);
-            canvas.drawRoundRect(x, y, x + 42, y + 22, 3, 3, paint);
+            canvas.drawRoundRect(x, y, x + 30, y + 22, 3, 3, paint);
             paint.setColor(on ? 0xff12171c : 0xffe8edf2);
-            paint.setTextSize(10); canvas.drawText(label, x + 17, y + 15, paint);
+            paint.setTextSize(10); canvas.drawText(label, x + 11, y + 15, paint);
+        }
+
+        private int mixTrackColor(int track) {
+            return new int[]{0xffff6b5e, 0xffffb238, 0xffe9e05a, 0xff7ad97a,
+                    0xff4fd1c5, 0xff62a8ff, 0xffb48cff, 0xffff7ec0}[Math.floorMod(track, 8)];
         }
 
         private void drawBrowserPage(Canvas canvas) {
@@ -2522,6 +2566,786 @@ public class Main extends Activity {
                                 y + (i / 2) * 30, bw, false);
                 }
             }
+        }
+
+        private boolean nativePianoRollVisible() {
+            JSONArray kinds = project.optJSONArray("pk");
+            JSONArray channels = project.optJSONArray("ch");
+            return s[11] == 1 && kinds != null && "k".equals(kinds.optString(pat, "d"))
+                    && channels != null && s[10] >= 0 && s[10] < channels.length();
+        }
+
+        private int pianoRollPitchAt(float y) {
+            int row = (int) Math.floor((y - rollGridTop + rollScrollY) / rollRowHeight);
+            return 108 - row;
+        }
+
+        private int pianoRollStepAt(float x) {
+            return (int) Math.floor((x - rollLeft - 56 + rollScrollX) / rollStepWidth);
+        }
+
+        private JSONArray pianoRollNotes(int track) {
+            JSONObject pattern = project.optJSONArray("pats").optJSONObject(pat);
+            return pattern == null ? null : pattern.optJSONArray(String.valueOf(track));
+        }
+
+        private JSONArray pianoRollNoteAt(int step, int pitch) {
+            JSONArray notes = pianoRollNotes(s[10]);
+            for (int i = notes == null ? -1 : notes.length() - 1; i >= 0; i--) {
+                JSONArray note = notes.optJSONArray(i);
+                if (note != null && note.optInt(1, -1) == pitch
+                        && step >= note.optInt(0, -1)
+                        && step < note.optInt(0, -1) + Math.max(1, note.optInt(2, 1)))
+                    return note;
+            }
+            return null;
+        }
+
+        private float rollStepWidth() { return Math.max(11f, 28f * rollZoom); }
+        private float rollRowHeight() { return Math.max(10f, 14f * (.75f + .25f * rollZoom)); }
+
+        private String[] pianoRollTools() {
+            return new String[]{"Draw", "Drag", "Erase", "Select", "+", "−",
+                    "Oct−", "Oct+", "Copy", "Cut", "Paste", "Track", "Scale",
+                    "Key", "Root", "MIDI"};
+        }
+
+        private float[] pianoRollToolWidths() {
+            return new float[]{40, 40, 44, 48, 28, 28, 38, 38, 36, 32, 40, 40, 42, 34, 38, 36};
+        }
+
+        private float pianoRollToolbarWidth() {
+            float width = 0;
+            for (float item : pianoRollToolWidths()) width += item + 3;
+            return width;
+        }
+
+        private float pianoRollToolbarScale() {
+            float[] widths = pianoRollToolWidths();
+            return Math.min(1f, Math.max(.55f, (s[0] - 12 - widths.length * 3f)
+                    / (pianoRollToolbarWidth() - widths.length * 3f)));
+        }
+
+        private float pianoRollToolbarContentWidth(float shrink) {
+            int count = pianoRollToolWidths().length;
+            return (pianoRollToolbarWidth() - count * 3f) * shrink + count * 3f;
+        }
+
+        private int[] pianoRollScale(String name) {
+            switch (name) {
+                case "Major": return new int[]{0, 2, 4, 5, 7, 9, 11};
+                case "Minor": return new int[]{0, 2, 3, 5, 7, 8, 10};
+                case "Dorian": return new int[]{0, 2, 3, 5, 7, 9, 10};
+                case "Mixolydian": return new int[]{0, 2, 4, 5, 7, 9, 10};
+                case "Harm minor": return new int[]{0, 2, 3, 5, 7, 8, 11};
+                case "Pent major": return new int[]{0, 2, 4, 7, 9};
+                case "Pent minor": return new int[]{0, 3, 5, 7, 10};
+                case "Blues": return new int[]{0, 3, 5, 6, 7, 10};
+                default: return null;
+            }
+        }
+
+        private boolean containsScale(int[] scale, int pitchClass) {
+            for (int pitch : scale) if (pitch == pitchClass) return true;
+            return false;
+        }
+
+        private void drawPianoRollToolbar(Canvas canvas) {
+            float y = rollTop + 3;
+            String[] tools = pianoRollTools();
+            float[] widths = pianoRollToolWidths();
+            float shrink = pianoRollToolbarScale();
+            rollToolbarScroll = Math.max(0, Math.min(
+                    Math.max(0, pianoRollToolbarContentWidth(shrink) - s[0] + 10), rollToolbarScroll));
+            float x = 5 - rollToolbarScroll;
+            canvas.save();
+            canvas.clipRect(4, y, s[0] - 4, y + 24);
+            for (int i = 0; i < tools.length; i++) {
+                float width = widths[i] * shrink;
+                paint.setColor(i < 4 && i == rollTool ? 0xffffb238 : 0xff2c3948);
+                canvas.drawRoundRect(x, y, x + width, y + 24, 3, 3, paint);
+                paint.setColor(i < 4 && i == rollTool ? 0xff12171c : 0xffe8edf2);
+                paint.setTextSize(10);
+                canvas.drawText(tools[i], x + (width - paint.measureText(tools[i])) / 2,
+                        y + 16, paint);
+                x += width + 3;
+            }
+            canvas.restore();
+        }
+
+        private void drawPianoRoll(Canvas canvas) {
+            if (!nativePianoRollVisible()) return;
+            float top = 68 + (s[12] != 0 ? 58 : 24);
+            float bottom = s[1] - (s[13] != 0 ? 66 : 24);
+            rollTop = top;
+            rollBottom = bottom;
+            rollStepWidth = rollStepWidth();
+            rollRowHeight = rollRowHeight();
+            rollLeft = 56;
+            float gridTop = top + 60;
+            float velocityHeight = 42;
+            float maxRollHeight = Math.max(1, bottom - gridTop - velocityHeight - 8);
+            float gridHeight = Math.max(Math.min(110, maxRollHeight),
+                    Math.min(s[1] * .30f, maxRollHeight));
+            rollGridHeight = gridHeight;
+            float visibleWidth = Math.max(1, s[0] - rollLeft - 56 - 4);
+            int length = Math.max(1, Math.min(512, s[6]));
+            float fullWidth = length * rollStepWidth;
+            float fullHeight = 97 * rollRowHeight;
+            int[] scale = pianoRollScale(project.optString("st", "Off"));
+            int scaleRoot = Math.floorMod(project.optInt("sr", 0), 12);
+            rollGridTop = gridTop + 18;
+            rollScrollX = Math.max(0, Math.min(Math.max(0, fullWidth - visibleWidth), rollScrollX));
+            rollScrollY = Math.max(0, Math.min(Math.max(0, fullHeight - gridHeight), rollScrollY));
+
+            paint.setColor(s[16] != 0 ? 0xff000000 : 0xff1a2129);
+            canvas.drawRect(0, top, s[0], bottom, paint);
+            drawPianoRollToolbar(canvas);
+
+            float rulerBottom = rollGridTop;
+            paint.setColor(0xff171e26);
+            canvas.drawRect(0, gridTop, s[0], rulerBottom, paint);
+            canvas.save();
+            canvas.clipRect(rollLeft, gridTop, s[0], rulerBottom);
+            for (int step = 0; step <= length; step++) {
+                float x = rollLeft + step * rollStepWidth - rollScrollX;
+                paint.setColor(step % 16 == 0 ? 0xff63778d : 0xff344252);
+                canvas.drawRect(x, gridTop, x + 1, rulerBottom, paint);
+                if (step < length && step % 16 == 0) {
+                    paint.setColor(0xff9aabba);
+                    paint.setTextSize(9);
+                    canvas.drawText("Bar " + (step / 16 + 1), x + 4, gridTop + 11, paint);
+                }
+            }
+            canvas.restore();
+
+            paint.setColor(0xff0e1318);
+            canvas.drawRoundRect(4, rollGridTop, 50, rollGridTop + gridHeight, 6, 6, paint);
+            paint.setColor(0xff1d2630);
+            canvas.drawRoundRect(rollLeft, rollGridTop, s[0] - 4,
+                    rollGridTop + gridHeight, 4, 4, paint);
+            canvas.save();
+            canvas.clipRect(rollLeft, rollGridTop, s[0] - 4, rollGridTop + gridHeight);
+            paint.setColor(0xff12171c);
+            canvas.drawRect(rollLeft, rollGridTop, rollLeft + 56,
+                    rollGridTop + gridHeight, paint);
+            JSONArray channels = project.optJSONArray("ch");
+            for (int row = 0; row < 97; row++) {
+                int pitch = 108 - row;
+                float y = rollGridTop + row * rollRowHeight - rollScrollY;
+                if (y + rollRowHeight < rollGridTop || y > rollGridTop + gridHeight) continue;
+                int semitone = Math.floorMod(pitch, 12);
+                boolean black = semitone == 1 || semitone == 3 || semitone == 6
+                        || semitone == 8 || semitone == 10;
+                paint.setColor(black ? 0xff222222 : 0xffe8edf2);
+                canvas.drawRect(rollLeft, y, rollLeft + (black ? 42 : 55),
+                        y + rollRowHeight - 1, paint);
+                paint.setColor(black ? 0xff454545 : 0xff9aa7b4);
+                canvas.drawRect(rollLeft, y + rollRowHeight - 1,
+                        rollLeft + (black ? 42 : 55), y + rollRowHeight, paint);
+                boolean inScale = scale == null || containsScale(scale,
+                        Math.floorMod(pitch - scaleRoot, 12));
+                paint.setColor(scale == null ? (black ? 0xff141a21 : 0xff0e1318)
+                        : !inScale ? 0xff0a0d11 : Math.floorMod(pitch - scaleRoot, 12) == 0
+                        ? 0xff2a3d30 : 0xff17261f);
+                canvas.drawRect(rollLeft + 56, y, s[0] - 4, y + rollRowHeight, paint);
+                paint.setColor(semitone == 0 ? 0xff3a4858 : 0xff1b242d);
+                canvas.drawRect(rollLeft + 56, y + rollRowHeight - 1,
+                        s[0] - 4, y + rollRowHeight, paint);
+                if (semitone == 0) {
+                    paint.setColor(black ? 0xffe8edf2 : 0xff123044);
+                    paint.setTextSize(9);
+                    canvas.drawText("C" + (pitch / 12 - 1), rollLeft + 4,
+                            y + rollRowHeight - 3, paint);
+                }
+            }
+            for (int step = 0; step < length; step++) {
+                float x = rollLeft + 56 + step * rollStepWidth - rollScrollX;
+                paint.setColor(step % 16 == 0 ? 0x44ffffff
+                        : step % 4 == 0 ? 0x22ffffff : 0x0dffffff);
+                canvas.drawRect(x, rollGridTop, x + 1, rollGridTop + gridHeight, paint);
+            }
+            if (channels != null) {
+                for (int track = 0; track < channels.length(); track++) {
+                    if (track == s[10]) continue;
+                    JSONObject channel = channels.optJSONObject(track);
+                    if (channel == null || wave(channel) == 0) continue;
+                    drawPianoRollNotes(canvas, pianoRollNotes(track), track,
+                            rollLeft + 56, rollGridTop, gridHeight, length, false);
+                }
+            }
+            drawPianoRollNotes(canvas, pianoRollNotes(s[10]), s[10],
+                    rollLeft + 56, rollGridTop, gridHeight, length, true);
+            if (rollDragMode == 4 && rollSelectBox) {
+                paint.setColor(0x33ff6b5e);
+                canvas.drawRect(Math.min(rollDownX, rollLastX), Math.min(rollDownY, rollLastY),
+                        Math.max(rollDownX, rollLastX), Math.max(rollDownY, rollLastY), paint);
+                paint.setColor(0xffff6b5e);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawRect(Math.min(rollDownX, rollLastX), Math.min(rollDownY, rollLastY),
+                        Math.max(rollDownX, rollLastX), Math.max(rollDownY, rollLastY), paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            int cursor = Math.max(0, s[7]);
+            if (playing && cursor < length) {
+                float x = rollLeft + 56 + cursor * rollStepWidth - rollScrollX;
+                paint.setColor(0xffffffff);
+                canvas.drawRect(x, rollGridTop, x + 2, rollGridTop + gridHeight, paint);
+            }
+            canvas.restore();
+
+            float thumbHeight = Math.max(30, gridHeight * gridHeight / fullHeight);
+            float thumbY = rollGridTop + (gridHeight - thumbHeight)
+                    * (fullHeight <= gridHeight ? 0 : rollScrollY / (fullHeight - gridHeight));
+            paint.setColor(0xff5d7288);
+            canvas.drawRoundRect(8, thumbY, 46, thumbY + thumbHeight, 5, 5, paint);
+
+            float velocityY = rollGridTop + rollGridHeight + 5;
+            float velocityBottom = Math.min(bottom - 2, velocityY + velocityHeight);
+            paint.setColor(s[16] != 0 ? 0xff000000 : 0xff12171c);
+            canvas.drawRect(4, velocityY, s[0] - 4, velocityBottom, paint);
+            paint.setColor(0xff8b9bab);
+            paint.setTextSize(10);
+            canvas.drawText("Vel", 8, velocityY + 13, paint);
+            JSONArray notes = pianoRollNotes(s[10]);
+            float[] velocity = new float[length];
+            for (int i = 0; notes != null && i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                int step = note == null ? -1 : note.optInt(0, -1);
+                if (step >= 0 && step < length)
+                    velocity[step] = Math.max(velocity[step], (float) note.optDouble(3, .9));
+            }
+            canvas.save();
+            canvas.clipRect(rollLeft + 56, velocityY, s[0] - 4, velocityBottom);
+            for (int step = 0; step < length; step++) {
+                float x = rollLeft + 56 + step * rollStepWidth - rollScrollX;
+                if (x + rollStepWidth < rollLeft + 56 || x > s[0] - 4) continue;
+                float value = velocity[step];
+                paint.setColor(0xff0e1318);
+                canvas.drawRect(x, velocityY + 19, x + Math.max(2, rollStepWidth - 2),
+                        velocityBottom - 2, paint);
+                if (value > 0) {
+                    paint.setColor(0xffffb238);
+                    canvas.drawRect(x + 1, velocityBottom - 2
+                                    - (velocityBottom - velocityY - 22) * value,
+                            x + Math.max(2, rollStepWidth - 2), velocityBottom - 2, paint);
+                }
+            }
+            canvas.restore();
+        }
+
+        private void drawPianoRollNotes(Canvas canvas, JSONArray notes, int track, float left,
+                                         float top, float height, int length, boolean current) {
+            if (notes == null) return;
+            int color = new int[]{0xffff6b5e, 0xffffb238, 0xffe9e05a, 0xff7ad97a,
+                    0xff4fd1c5, 0xff62a8ff, 0xffb48cff, 0xffff7ec0}[Math.floorMod(track, 8)];
+            for (int i = 0; i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                if (note == null) continue;
+                int step = note.optInt(0, -1), pitch = note.optInt(1, -1);
+                int noteLength = Math.max(1, note.optInt(2, 1));
+                if (step < 0 || step >= length || pitch < 12 || pitch > 108) continue;
+                float x = left + step * rollStepWidth - rollScrollX;
+                float y = top + (108 - pitch) * rollRowHeight - rollScrollY;
+                if (x + noteLength * rollStepWidth < left || x > s[0] - 4
+                        || y + rollRowHeight < top || y > top + height) continue;
+                paint.setColor(current && rollSelection.contains(note) ? 0xffff3b30 : color);
+                paint.setAlpha(current ? Math.max(96, Math.min(255,
+                        (int) (128 + 127 * note.optDouble(3, .9)))) : 52);
+                canvas.drawRoundRect(x, y, x + Math.max(4, noteLength * rollStepWidth - 1),
+                        y + rollRowHeight - 1, 3, 3, paint);
+                if (current) {
+                    paint.setColor(0x66000000);
+                    canvas.drawRect(Math.max(x, x + noteLength * rollStepWidth - 14),
+                            y, x + noteLength * rollStepWidth, y + rollRowHeight - 1, paint);
+                    if (rollSelection.contains(note)) {
+                        paint.setColor(0xffffeeee);
+                        canvas.drawRect(x, y, x + 1, y + rollRowHeight - 1, paint);
+                    }
+                }
+                paint.setAlpha(255);
+            }
+        }
+
+        private JSONArray ensurePianoRollNotes() throws JSONException {
+            JSONObject pattern = project.getJSONArray("pats").optJSONObject(pat);
+            if (pattern == null) {
+                pattern = new JSONObject();
+                project.getJSONArray("pats").put(pat, pattern);
+            }
+            JSONArray notes = pattern.optJSONArray(String.valueOf(s[10]));
+            if (notes == null) {
+                notes = new JSONArray();
+                pattern.put(String.valueOf(s[10]), notes);
+            }
+            return notes;
+        }
+
+        private void pianoRollCheckpoint() {
+            if (rollCheckpointed) return;
+            checkpoint();
+            rollCheckpointed = true;
+        }
+
+        private void erasePianoRollAt(int step, int pitch) {
+            JSONArray notes = pianoRollNotes(s[10]);
+            if (notes == null) return;
+            boolean changed = false;
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                boolean hit = note != null && note.optInt(1, -1) == pitch
+                        && step >= note.optInt(0, -1)
+                        && step < note.optInt(0, -1) + Math.max(1, note.optInt(2, 1));
+                if (hit) {
+                    if (!changed) pianoRollCheckpoint();
+                    rollSelection.remove(note);
+                    changed = true;
+                } else if (note != null) next.put(note);
+            }
+            if (!changed) return;
+            try {
+                project.getJSONArray("pats").getJSONObject(pat).put(String.valueOf(s[10]), next);
+                sync();
+                invalidate();
+            } catch (JSONException e) {
+                toast("Could not erase piano-roll note: " + e.getMessage());
+            }
+        }
+
+        private void setPianoRollVelocity(float x, float y) {
+            int step = pianoRollStepAt(x);
+            if (step < 0 || step >= s[6]) return;
+            JSONArray notes = pianoRollNotes(s[10]);
+            float value = Math.max(0, Math.min(1,
+                    1 - (y - (rollGridTop + rollGridHeight + 5)) / 42f));
+            boolean changed = false;
+            for (int i = 0; notes != null && i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                if (note != null && note.optInt(0, -1) == step) {
+                    if (!changed) pianoRollCheckpoint();
+                    try { note.put(3, value); changed = true; }
+                    catch (JSONException e) { toast("Could not set note velocity: " + e.getMessage()); return; }
+                }
+            }
+            if (!changed) {
+                try {
+                    pianoRollCheckpoint();
+                    JSONObject channel = project.getJSONArray("ch").getJSONObject(s[10]);
+                    ensurePianoRollNotes().put(new JSONArray().put(step)
+                            .put(channel.optInt("base", 60)).put(1).put(value));
+                    changed = true;
+                } catch (JSONException e) {
+                    toast("Could not add velocity note: " + e.getMessage());
+                }
+            }
+            if (changed) { sync(); invalidate(); }
+        }
+
+        private void copyPianoRollNotes(boolean cut) {
+            JSONArray notes = pianoRollNotes(s[10]);
+            if (cut && rollSelection.isEmpty()) {
+                toast("Select notes to cut");
+                return;
+            }
+            ArrayList<JSONArray> targets = new ArrayList<>();
+            for (int i = 0; notes != null && i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                if (note != null && (rollSelection.isEmpty() || rollSelection.contains(note)))
+                    targets.add(note);
+            }
+            if (targets.isEmpty()) {
+                toast(cut ? "Select notes to cut" : "There are no notes to copy");
+                return;
+            }
+            rollClipboard.clear();
+            rollClipboardStart = Integer.MAX_VALUE;
+            for (JSONArray note : targets)
+                rollClipboardStart = Math.min(rollClipboardStart, note.optInt(0, 0));
+            for (JSONArray note : targets)
+                rollClipboard.add(new float[]{note.optInt(0) - rollClipboardStart,
+                        note.optInt(1), Math.max(1, note.optInt(2, 1)),
+                        (float) note.optDouble(3, .9)});
+            if (!cut) {
+                toast("Notes copied");
+                return;
+            }
+            try {
+                pianoRollCheckpoint();
+                JSONArray remaining = new JSONArray();
+                for (int i = 0; i < notes.length(); i++) {
+                    JSONArray note = notes.optJSONArray(i);
+                    if (note != null && !rollSelection.contains(note)) remaining.put(note);
+                }
+                project.getJSONArray("pats").getJSONObject(pat)
+                        .put(String.valueOf(s[10]), remaining);
+                rollSelection.clear();
+                sync();
+                invalidate();
+                toast("Notes cut");
+            } catch (JSONException e) {
+                toast("Could not cut piano-roll notes: " + e.getMessage());
+            }
+        }
+
+        private void choosePianoRollTrack() {
+            JSONArray channels = project.optJSONArray("ch");
+            ArrayList<Integer> tracks = new ArrayList<>();
+            ArrayList<String> names = new ArrayList<>();
+            for (int i = 0; channels != null && i < channels.length(); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                if (channel != null && wave(channel) != 0) {
+                    tracks.add(i);
+                    names.add(channel.optString("name", "Track " + (i + 1)));
+                }
+            }
+            if (tracks.isEmpty()) { toast("Add an instrument track from Browser first"); return; }
+            String[] options = names.toArray(new String[0]);
+            new AlertDialog.Builder(Main.this).setTitle("Piano Roll track").setItems(options, (d, which) -> {
+                s[10] = tracks.get(which);
+                s[21] = s[10];
+                rollSelection.clear();
+                scrollPianoRollToKeyboardOctave();
+                sync();
+                invalidate();
+            }).show();
+        }
+
+        private void scrollPianoRollToKeyboardOctave() {
+            JSONObject channel = project.optJSONArray("ch").optJSONObject(s[10]);
+            int pitch = (channel == null ? 60 : channel.optInt("base", 60))
+                    + 12 * keyboardOctave + 12 + project.optInt("kt", 0);
+            float center = (108 - Math.max(12, Math.min(108, pitch))) * rollRowHeight;
+            rollScrollY = Math.max(0, center - rollGridHeight / 2);
+        }
+
+        private void choosePianoRollScale() {
+            String[] scales = {"Off", "Major", "Minor", "Dorian", "Mixolydian",
+                    "Harm minor", "Pent major", "Pent minor", "Blues"};
+            new AlertDialog.Builder(Main.this).setTitle("Piano Roll scale")
+                    .setSingleChoiceItems(scales, Math.max(0, Arrays.asList(scales)
+                            .indexOf(project.optString("st", "Off"))), (dialog, which) -> {
+                        try {
+                            checkpoint();
+                            project.put("st", scales[which]);
+                            dialog.dismiss();
+                            invalidate();
+                        } catch (JSONException e) {
+                            toast("Could not save Piano Roll scale: " + e.getMessage());
+                        }
+                    }).setNegativeButton("Cancel", null).show();
+        }
+
+        private void choosePianoRollKey() {
+            String[] keys = {"C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"};
+            int current = Math.floorMod(project.optInt("kt", 0), keys.length);
+            new AlertDialog.Builder(Main.this).setTitle("Keyboard pitch")
+                    .setSingleChoiceItems(keys, current, (dialog, which) -> {
+                        try {
+                            checkpoint();
+                            project.put("kt", which);
+                            dialog.dismiss();
+                            scrollPianoRollToKeyboardOctave();
+                            invalidate();
+                        } catch (JSONException e) {
+                            toast("Could not save keyboard pitch: " + e.getMessage());
+                        }
+                    }).setNegativeButton("Cancel", null).show();
+        }
+
+        private void choosePianoRollRoot() {
+            String[] keys = {"C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"};
+            int current = Math.floorMod(project.optInt("sr", 0), keys.length);
+            new AlertDialog.Builder(Main.this).setTitle("Scale root")
+                    .setSingleChoiceItems(keys, current, (dialog, which) -> {
+                        try {
+                            checkpoint();
+                            project.put("sr", which);
+                            dialog.dismiss();
+                            invalidate();
+                        } catch (JSONException e) {
+                            toast("Could not save scale root: " + e.getMessage());
+                        }
+                    }).setNegativeButton("Cancel", null).show();
+        }
+
+        private void pastePianoRollNotes() {
+            if (rollClipboard.isEmpty()) { toast("Copy notes before pasting"); return; }
+            JSONArray notes = pianoRollNotes(s[10]);
+            int start = rollClipboardStart;
+            if (!rollSelection.isEmpty()) {
+                start = 0;
+                for (JSONArray note : rollSelection)
+                    start = Math.max(start, note.optInt(0) + Math.max(1, note.optInt(2, 1)));
+            }
+            Set<String> occupied = new HashSet<>();
+            for (int i = 0; notes != null && i < notes.length(); i++) {
+                JSONArray note = notes.optJSONArray(i);
+                if (note != null) occupied.add(note.optInt(0) + ":" + note.optInt(1));
+            }
+            ArrayList<JSONArray> added = new ArrayList<>();
+            for (float[] source : rollClipboard) {
+                int step = start + (int) source[0], pitch = (int) source[1];
+                if (step < 0 || step >= 512 || pitch < 0 || pitch > 127
+                        || occupied.contains(step + ":" + pitch)) continue;
+                added.add(new JSONArray().put(step).put(pitch)
+                        .put(Math.max(1, (int) source[2])).put(source[3]));
+            }
+            if (added.isEmpty()) {
+                toast("No room to paste those notes");
+                return;
+            }
+            try {
+                pianoRollCheckpoint();
+                notes = ensurePianoRollNotes();
+                rollSelection.clear();
+                int end = 0;
+                for (JSONArray note : added) {
+                    notes.put(note);
+                    rollSelection.add(note);
+                    end = Math.max(end, note.optInt(0) + note.optInt(2, 1));
+                }
+                JSONArray lengths = project.optJSONArray("lens");
+                if (lengths == null) {
+                    lengths = new JSONArray();
+                    project.put("lens", lengths);
+                }
+                while (lengths.length() < project.getJSONArray("pats").length())
+                    lengths.put(16);
+                if (end > s[6]) lengths.put(pat, Math.min(512, ((end + 3) / 4) * 4));
+                sync();
+                invalidate();
+                toast("Notes pasted");
+            } catch (JSONException e) {
+                toast("Could not paste piano-roll notes: " + e.getMessage());
+            }
+        }
+
+        private boolean onPianoRollTouch(MotionEvent event, float x, float y) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                rollDownX = rollLastX = x;
+                rollDownY = rollLastY = y;
+                rollCheckpointed = false;
+                rollToolbarMoved = false;
+                rollDragNote = null;
+                rollDragMode = 0;
+                if (y < rollTop + 29) {
+                    float cursor = 5 - rollToolbarScroll;
+                    float[] widths = pianoRollToolWidths();
+                    float shrink = pianoRollToolbarScale();
+                    for (int i = 0; i < widths.length; i++) {
+                        float width = widths[i] * shrink;
+                        if (x >= cursor && x < cursor + width) {
+                            rollDragMode = 8 + i;
+                            rollToolbarItem = i;
+                            return true;
+                        }
+                        cursor += width + 3;
+                    }
+                    rollDragMode = 24;
+                    return true;
+                }
+                float gridBottom = rollGridTop + rollGridHeight;
+                if (y >= rollGridTop && y < gridBottom) {
+                    if (x < rollLeft - 4) {
+                        float max = Math.max(0, 97 * rollRowHeight - (gridBottom - rollGridTop));
+                        rollScrollY = max * Math.max(0, Math.min(1,
+                                (y - rollGridTop) / Math.max(1, gridBottom - rollGridTop)));
+                        rollDragMode = 5;
+                        invalidate();
+                        return true;
+                    }
+                    if (x < rollLeft + 56) {
+                        rollDragMode = 7;
+                        return true;
+                    }
+                    int step = pianoRollStepAt(x);
+                    int pitch = pianoRollPitchAt(y);
+                    if (step < 0 || step >= s[6] || pitch < 12 || pitch > 108) return true;
+                    if (rollTool == 2) {
+                        erasePianoRollAt(step, pitch);
+                        rollDragMode = 6;
+                        return true;
+                    }
+                    rollDragNote = pianoRollNoteAt(step, pitch);
+                    if (rollTool == 3) {
+                        if (rollDragNote != null) {
+                            if (!rollSelection.add(rollDragNote)) rollSelection.remove(rollDragNote);
+                        } else {
+                            rollSelection.clear();
+                            rollSelectBox = true;
+                            rollDragMode = 4;
+                        }
+                        invalidate();
+                        return true;
+                    }
+                    if (rollDragNote == null) {
+                        if (rollTool != 0) { rollDragMode = 5; return true; }
+                        try {
+                            pianoRollCheckpoint();
+                            rollDragNote = new JSONArray().put(step).put(pitch).put(1).put(.9);
+                            ensurePianoRollNotes().put(rollDragNote);
+                            rollSelection.clear();
+                            rollSelection.add(rollDragNote);
+                            rollDragGroup.clear();
+                            rollDragGroup.add(rollDragNote);
+                            rollOriginalGroup.clear();
+                            rollOriginalGroup.put(rollDragNote, new int[]{step, pitch, 1});
+                            rollDragMode = 3;
+                            rollDragStep = step;
+                            rollDragPitch = pitch;
+                            rollDragLength = 1;
+                        } catch (JSONException e) {
+                            toast("Could not draw piano-roll note: " + e.getMessage());
+                        }
+                    } else {
+                        pianoRollCheckpoint();
+                        rollDragStep = rollDragNote.optInt(0);
+                        rollDragPitch = rollDragNote.optInt(1);
+                        rollDragLength = Math.max(1, rollDragNote.optInt(2, 1));
+                        float noteEnd = rollLeft + 56
+                                + (rollDragStep + rollDragLength) * rollStepWidth - rollScrollX;
+                        rollDragMode = x >= noteEnd - 14 ? 2 : 1;
+                        if (!rollSelection.contains(rollDragNote)) {
+                            rollSelection.clear();
+                            rollSelection.add(rollDragNote);
+                        }
+                        rollDragGroup.clear();
+                        rollOriginalGroup.clear();
+                        rollDragGroup.addAll(rollSelection);
+                        for (JSONArray selected : rollDragGroup)
+                            rollOriginalGroup.put(selected, new int[]{selected.optInt(0),
+                                    selected.optInt(1), Math.max(1, selected.optInt(2, 1))});
+                    }
+                    return true;
+                }
+                if (y >= gridBottom + 3) {
+                    setPianoRollVelocity(x, y);
+                    rollDragMode = 9;
+                    return true;
+                }
+                rollDragMode = 5;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = x - rollLastX, dy = y - rollLastY;
+                if (rollDragMode >= 8 && rollDragMode <= 23) {
+                    if (Math.abs(x - rollDownX) > 8) rollToolbarMoved = true;
+                    if (rollToolbarMoved) {
+                        float shrink = pianoRollToolbarScale();
+                        rollToolbarScroll = Math.max(0, Math.min(
+                                Math.max(0, pianoRollToolbarContentWidth(shrink) - s[0] + 10),
+                                rollToolbarScroll - dx));
+                    }
+                } else if (rollDragMode == 24) {
+                    float shrink = pianoRollToolbarScale();
+                    rollToolbarScroll = Math.max(0, Math.min(
+                            Math.max(0, pianoRollToolbarContentWidth(shrink) - s[0] + 10),
+                            rollToolbarScroll - dx));
+                    rollToolbarMoved = true;
+                } else if (rollDragMode == 5) {
+                    float fullWidth = s[6] * rollStepWidth;
+                    float fullHeight = 97 * rollRowHeight;
+                    float visibleWidth = Math.max(1, s[0] - rollLeft - 56 - 4);
+                    float visibleHeight = Math.max(1, rollBottom - rollGridTop - 50);
+                    rollScrollX = Math.max(0, Math.min(Math.max(0, fullWidth - visibleWidth),
+                            rollScrollX - dx));
+                    rollScrollY = Math.max(0, Math.min(Math.max(0, fullHeight - visibleHeight),
+                            rollScrollY - dy));
+                } else if (rollDragMode == 6) {
+                    erasePianoRollAt(pianoRollStepAt(x), pianoRollPitchAt(y));
+                } else if (rollDragMode == 3 || rollDragMode == 2) {
+                    int delta = pianoRollStepAt(x) - pianoRollStepAt(rollDownX);
+                    for (JSONArray note : rollDragGroup) {
+                        int[] original = rollOriginalGroup.get(note);
+                        if (original == null) continue;
+                        int maxLength = Math.max(1, s[6] - original[0]);
+                        int length = Math.max(1, Math.min(maxLength, original[2] + delta));
+                        try { note.put(2, length); }
+                        catch (JSONException e) { toast("Could not resize note: " + e.getMessage()); }
+                    }
+                } else if (rollDragMode == 1 && rollDragNote != null) {
+                    int stepDelta = pianoRollStepAt(x) - pianoRollStepAt(rollDownX);
+                    int pitchDelta = pianoRollPitchAt(y) - pianoRollPitchAt(rollDownY);
+                    int minStep = Integer.MIN_VALUE, maxEnd = 0;
+                    int minPitch = Integer.MIN_VALUE, maxPitch = Integer.MAX_VALUE;
+                    for (int[] original : rollOriginalGroup.values()) {
+                        minStep = Math.max(minStep, -original[0]);
+                        maxEnd = Math.max(maxEnd, original[0] + original[2]);
+                        minPitch = Math.max(minPitch, 12 - original[1]);
+                        maxPitch = Math.min(maxPitch, 108 - original[1]);
+                    }
+                    stepDelta = Math.max(minStep, Math.min(s[6] - maxEnd, stepDelta));
+                    pitchDelta = Math.max(minPitch, Math.min(maxPitch, pitchDelta));
+                    for (JSONArray note : rollDragGroup) {
+                        int[] original = rollOriginalGroup.get(note);
+                        if (original == null) continue;
+                        try { note.put(0, original[0] + stepDelta).put(1, original[1] + pitchDelta); }
+                        catch (JSONException e) { toast("Could not move note: " + e.getMessage()); }
+                    }
+                } else if (rollDragMode == 4) {
+                    rollSelectBox = true;
+                } else if (rollDragMode == 9) {
+                    setPianoRollVelocity(x, y);
+                }
+                rollLastX = x;
+                rollLastY = y;
+                invalidate();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                rollLastX = x;
+                rollLastY = y;
+                if (action == MotionEvent.ACTION_UP && rollDragMode >= 8
+                        && rollDragMode <= 23 && !rollToolbarMoved) {
+                    int item = rollToolbarItem;
+                    if (item < 4) rollTool = item;
+                    else if (item == 4) rollZoom = Math.min(3f, rollZoom * 1.25f);
+                    else if (item == 5) rollZoom = Math.max(.4f, rollZoom * .8f);
+                    else if (item == 6 || item == 7) keyboardOctave = Math.max(-4, Math.min(5,
+                            keyboardOctave + (item == 6 ? -1 : 1)));
+                    else if (item == 8) copyPianoRollNotes(false);
+                    else if (item == 9) copyPianoRollNotes(true);
+                    else if (item == 10) pastePianoRollNotes();
+                    else if (item == 11) choosePianoRollTrack();
+                    else if (item == 12) choosePianoRollScale();
+                    else if (item == 13) choosePianoRollKey();
+                    else if (item == 14) choosePianoRollRoot();
+                    else if (item == 15) chooseMidiFile();
+                    if (item == 6 || item == 7) scrollPianoRollToKeyboardOctave();
+                } else if (rollDragMode == 4 && rollSelectBox) {
+                    float left = Math.min(rollDownX, x), right = Math.max(rollDownX, x);
+                    float top = Math.min(rollDownY, y), bottom = Math.max(rollDownY, y);
+                    JSONArray notes = pianoRollNotes(s[10]);
+                    for (int i = 0; notes != null && i < notes.length(); i++) {
+                        JSONArray note = notes.optJSONArray(i);
+                        if (note == null) continue;
+                        float nx = rollLeft + 56 + note.optInt(0) * rollStepWidth - rollScrollX;
+                        float ny = rollGridTop + (108 - note.optInt(1)) * rollRowHeight - rollScrollY;
+                        if (nx < right && nx + Math.max(4, note.optInt(2, 1) * rollStepWidth - 1) > left
+                                && ny < bottom && ny + rollRowHeight > top) rollSelection.add(note);
+                    }
+                }
+                if ((rollDragMode == 1 || rollDragMode == 2 || rollDragMode == 3)
+                        && rollDragNote != null) {
+                    try {
+                        for (JSONArray note : rollDragGroup) {
+                            int maxLength = Math.max(1, s[6] - note.optInt(0));
+                            note.put(2, Math.max(1, Math.min(maxLength, note.optInt(2, 1))));
+                        }
+                        sync();
+                    } catch (JSONException e) { toast("Could not finish piano-roll edit: " + e.getMessage()); }
+                }
+                rollDragNote = null;
+                rollDragGroup.clear();
+                rollOriginalGroup.clear();
+                rollDragMode = 0;
+                rollSelectBox = false;
+                invalidate();
+                return true;
+            }
+            return true;
         }
 
         private void drawNativePage(Canvas canvas) {
@@ -2691,65 +3515,90 @@ public class Main extends Activity {
             invalidate();
         }
 
-        private void updateMixValue(float x, float y) {
-            float top = pageTop(), width = s[0] - 40;
+        private void updateMixValue(float y, int index) {
+            float top = pageTop() + 2;
+            float faderTop = top + 62;
+            float faderBottom = Math.min(pageBottom() - 38, faderTop + 140);
+            float range = Math.max(1, faderBottom - faderTop);
             JSONArray channels = project.optJSONArray("ch");
             try {
-                if (y >= top + 24 && y < top + 81) {
-                    double value = Math.max(0, Math.min(2, (x - 20) / Math.max(1, width) * 2));
+                double value = Math.max(0, Math.min(1, (faderBottom - y) / range));
+                if (index == 0) {
+                    value *= 2;
                     project.put("master", value); sync(); invalidate(); return;
                 }
-                int index = (int) Math.floor((y - (top + 89) + s[4]) / 58f);
-                if (channels == null || index < 0 || index >= channels.length()) return;
-                JSONObject channel = channels.optJSONObject(index);
+                int track = index - 1;
+                if (channels == null || track < 0 || track >= channels.length()) return;
+                JSONObject channel = channels.optJSONObject(track);
                 if (channel == null) return;
-                double volume = Math.max(0, Math.min(4, (x - 22) / Math.max(1, width) * 4));
-                channel.put("vol", volume);
-                s[21] = index; sync(); invalidate();
+                channel.put("vol", value * 4);
+                s[21] = track; sync(); invalidate();
             } catch (JSONException e) { toast("Could not update mixer value: " + e.getMessage()); }
         }
 
         private boolean onMixTouch(MotionEvent event, float x, float y) {
             int action = event.getActionMasked();
-            float top = pageTop();
+            float top = pageTop() + 2;
             if (action == MotionEvent.ACTION_DOWN) {
-                checkpoint();
                 pageDownX = pageLastX = x; pageDownY = pageLastY = y;
-                pageDragging = false; pageTouchMode = y >= top + 24 && y < top + 81
-                        ? x >= s[0] - 112 ? 3 : 1 :
-                        y >= top + 89 ? 2 : 0;
+                mixDownScrollX = mixScrollX;
+                pageDragging = false;
+                mixTouchIndex = (int) Math.floor((x + mixScrollX - 8) / 118f);
+                JSONArray channels = project.optJSONArray("ch");
+                int count = 1 + (channels == null ? 0 : channels.length());
+                if (mixTouchIndex < 0 || mixTouchIndex >= count) {
+                    pageTouchMode = 0;
+                    return true;
+                }
+                float stripX = 8 + mixTouchIndex * 118 - mixScrollX;
+                if (x < stripX || x > stripX + 112) {
+                    pageTouchMode = 0;
+                    return true;
+                }
+                boolean master = mixTouchIndex == 0;
+                if (y >= top + 28 && y < top + 50 && master
+                        && x >= stripX + 6 && x <= stripX + 106) pageTouchMode = 3;
+                else if (y >= top + 28 && y < top + 50 && !master
+                        && (x >= stripX + 6 && x < stripX + 36
+                        || x >= stripX + 43 && x < stripX + 73)) pageTouchMode = 2;
+                else if (y >= top + 62 && y <= Math.min(pageBottom() - 38, top + 202))
+                    pageTouchMode = 1;
+                else pageTouchMode = 4;
+                if (pageTouchMode != 0) checkpoint();
                 return true;
             }
             if (action == MotionEvent.ACTION_MOVE) {
                 if (!pageDragging && Math.hypot(x - pageDownX, y - pageDownY) > 8) pageDragging = true;
-                if (pageDragging && pageTouchMode == 0) s[4] = Math.max(0, Math.min(
-                        Math.max(0, Math.round(project.optJSONArray("ch").length() * 58 - (pageBottom() - top))),
-                        s[4] + Math.round(pageLastY - y)));
-                else if (pageTouchMode == 1 || pageTouchMode == 2) updateMixValue(x, y);
+                if (pageDragging && pageTouchMode == 0) {
+                    int count = 1 + (project.optJSONArray("ch") == null ? 0 : project.optJSONArray("ch").length());
+                    mixScrollX = Math.max(0, Math.min(Math.max(0, count * 118 + 2 - s[0]),
+                            mixDownScrollX + pageDownX - x));
+                } else if (pageTouchMode == 1) updateMixValue(y, mixTouchIndex);
                 pageLastY = y; invalidate(); return true;
             }
             if (action == MotionEvent.ACTION_UP) {
                 if (!pageDragging) {
                     JSONArray channels = project.optJSONArray("ch");
-                    float width = s[0] - 20;
-                    if (y >= top + 24 && y < top + 81) {
-                        if (x >= s[0] - 112) showGemDspMenu();
-                        else updateMixValue(x, y);
-                    }
-                    else if (y >= top + 89 && channels != null) {
-                        int index = (int) Math.floor((y - (top + 89) + s[4]) / 58f);
-                        if (index >= 0 && index < channels.length()) {
-                            JSONObject channel = channels.optJSONObject(index);
-                            if (channel != null) try {
-                                if (x >= s[0] - 116 && x < s[0] - 64) channel.put("mute", !channel.optBoolean("mute"));
-                                else if (x >= s[0] - 66 && x < s[0] - 14) channel.put("solo", !channel.optBoolean("solo"));
-                                else if (y >= top + 89 + index * 58 - s[4] + 30) updateMixValue(x, y);
-                                s[21] = index; sync();
-                            } catch (JSONException e) { toast("Could not update track: " + e.getMessage()); }
-                        }
+                    float stripX = 8 + mixTouchIndex * 118 - mixScrollX;
+                    if (pageTouchMode == 3 && mixTouchIndex == 0) showGemDspMenu();
+                    else if (pageTouchMode == 1) updateMixValue(y, mixTouchIndex);
+                    else if (mixTouchIndex > 0 && channels != null
+                            && mixTouchIndex - 1 < channels.length()) {
+                        JSONObject channel = channels.optJSONObject(mixTouchIndex - 1);
+                        if (channel != null) try {
+                            if (pageTouchMode == 2 && y >= top + 28 && y < top + 50) {
+                                if (x >= stripX + 6 && x < stripX + 36)
+                                    channel.put("mute", !channel.optBoolean("mute"));
+                                else if (x >= stripX + 43 && x < stripX + 73)
+                                    channel.put("solo", !channel.optBoolean("solo"));
+                            }
+                            s[21] = mixTouchIndex - 1;
+                            sync();
+                        } catch (JSONException e) { toast("Could not update track: " + e.getMessage()); }
                     }
                 }
-                pageTouchMode = 0; pageDragging = false; invalidate(); return true;
+                pageTouchMode = 0; pageDragging = false; mixTouchIndex = -1;
+                invalidate(); return true;
             }
             return true;
         }
@@ -2893,6 +3742,7 @@ public class Main extends Activity {
                 else if (id >= 0) textX = x + (w - paint.measureText(label)) / 2f;
                 canvas.drawText(label, textX, y + h / 2f + 4 * s[2], paint); canvas.restore();
             }
+            drawPianoRoll(canvas);
             drawNativePage(canvas);
             drawTransportBar(canvas);
             drawTabStrip(canvas);
@@ -2904,6 +3754,9 @@ public class Main extends Activity {
             if (exporting) return true;
             float scale = getResources().getDisplayMetrics().density * Math.max(75, s[17]) / 100f;
             float x = e.getX() / scale, y = e.getY() / scale;
+            if (s[15] == 0 && nativePianoRollVisible()
+                    && y >= rollTop && y <= rollBottom)
+                return onPianoRollTouch(e, x, y);
             if (s[15] == 0 && s[11] >= 2 && s[11] <= 4 && y >= pageTop() && y <= pageBottom())
                 return onNativePageTouch(e, x, y);
             switch (e.getActionMasked()) {
