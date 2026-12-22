@@ -44,6 +44,21 @@ public class Main extends Activity {
     private View view;
     private FrameLayout content;
     private long lastTap;
+    private boolean songMode;
+    private boolean loopEnabled;
+    private int songPosition;
+    private double songFramesRemaining;
+    private volatile boolean metronome;
+    private volatile boolean countInEnabled;
+    private int countInStepsRemaining;
+    private double countInFramesRemaining;
+    private int metronomeSamples;
+    private int metronomePhase;
+    private int metronomeFrequency;
+    private int lastRenderedStep = -1;
+    private final ArrayDeque<String> undoStack = new ArrayDeque<>();
+    private final ArrayDeque<String> redoStack = new ArrayDeque<>();
+    private MediaPlayer previewPlayer;
 
     @Override
     public void onCreate(Bundle b) {
@@ -54,6 +69,10 @@ public class Main extends Activity {
         s[11] = 0; s[12] = prefs.getInt("top", 1); s[13] = prefs.getInt("bottom", 1);
         s[14] = prefs.getInt("velocity", 1); s[16] = prefs.getInt("oled", 0); s[21] = 0;
         s[17] = prefs.getInt("zoom", 100); s[18] = prefs.getInt("latency", 0);
+        songMode = prefs.getBoolean("song", false);
+        loopEnabled = prefs.getBoolean("loop", false);
+        metronome = prefs.getBoolean("metronome", false);
+        countInEnabled = prefs.getBoolean("countIn", false);
         view = new Surface(this);
         content = new FrameLayout(this);
         content.setBackgroundColor(0xff0d1319);
@@ -127,7 +146,10 @@ public class Main extends Activity {
             for (int i = 0; i < 64; i++) {
                 nSample(i, null, 0);
                 JSONObject c = ch.optJSONObject(i);
-                if (c != null && "sample".equals(c.optString("type"))) sample(i, c.optString("file"));
+                if (c != null && ("sample".equals(c.optString("type")) || "audio".equals(c.optString("type")))) {
+                    if (c.optString("data").startsWith("data:")) loadSampleData(i, c.optString("data"));
+                    else if ("sample".equals(c.optString("type"))) sample(i, c.optString("file"));
+                }
             }
             sync();
             nReset();
@@ -178,45 +200,91 @@ public class Main extends Activity {
 
     private void sample(int i, String name) {
         try (InputStream in = getAssets().open("samples/" + name + ".wav")) {
-            ByteBuffer b = ByteBuffer.wrap(bytes(in)).order(ByteOrder.LITTLE_ENDIAN);
-            int format = 1, chans = 1, rate = 44100, bits = 16, p = 12;
-            while (p + 8 <= b.limit()) {
-                int id = b.getInt(p), size = b.getInt(p + 4);
-                p += 8;
-                if (id == 0x20746d66) { // "fmt "
-                    format = b.getShort(p) & 0xffff;
-                    chans = b.getShort(p + 2);
-                    rate = b.getInt(p + 4);
-                    bits = b.getShort(p + 14);
-                    if (format == 0xfffe) format = b.getShort(p + 24);
-                } else if (id == 0x61746164) { // "data"
-                    int w = bits / 8;
-                    float[] d = new float[Math.min(size, b.limit() - p) / (w * chans)];
-                    for (int f = 0; f < d.length; f++) {
-                        for (int c = 0; c < chans; c++) {
-                            int o = p + (f * chans + c) * w;
-                            float x = format == 3 ? b.getFloat(o)
-                                    : bits == 8 ? ((b.get(o) & 255) - 128) / 128f
-                                    : bits == 16 ? b.getShort(o) / 32768f
-                                    : bits == 24 ? ((b.get(o) & 255) << 8 | (b.get(o + 1) & 255) << 16 | b.get(o + 2) << 24) / 2147483648f
-                                    : b.getInt(o) / 2147483648f;
-                            d[f] += x / chans;
-                        }
-                    }
-                    nSample(i, d, rate);
-                    return;
-                }
-                p += size + (size & 1);
-            }
+            PcmData pcm = parseWav(bytes(in));
+            nSample(i, pcm.samples, pcm.sampleRate);
         } catch (Exception e) {
             toast("Missing or unreadable sample: " + name);
         }
     }
 
+    private static final class PcmData {
+        final float[] samples;
+        final int sampleRate;
+        PcmData(float[] samples, int sampleRate) { this.samples = samples; this.sampleRate = sampleRate; }
+    }
+
+    private static PcmData parseWav(byte[] data) throws IOException {
+        if (data.length < 44 || data.length > 64 * 1024 * 1024) throw new IOException("Unsupported WAV size");
+        ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if (b.getInt(0) != 0x46464952 || b.getInt(8) != 0x45564157) throw new IOException("Not a RIFF WAV file");
+        int format = 0, channels = 0, rate = 0, bits = 0, offset = -1, size = 0;
+        for (int p = 12; p + 8 <= b.limit();) {
+            int id = b.getInt(p), chunkSize = b.getInt(p + 4), body = p + 8;
+            if (chunkSize < 0 || chunkSize > b.limit() - body) throw new IOException("Invalid WAV chunk");
+            if (id == 0x20746d66 && chunkSize >= 16) {
+                format = b.getShort(body) & 0xffff;
+                channels = b.getShort(body + 2) & 0xffff;
+                rate = b.getInt(body + 4);
+                bits = b.getShort(body + 14) & 0xffff;
+                if (format == 0xfffe && chunkSize >= 40) format = b.getShort(body + 24) & 0xffff;
+            } else if (id == 0x61746164) { offset = body; size = chunkSize; }
+            p = body + chunkSize + (chunkSize & 1);
+        }
+        if (offset < 0 || channels < 1 || channels > 8 || rate < 8000 || rate > 192000
+                || !((format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32))
+                || (format == 3 && bits == 32))) throw new IOException("Unsupported WAV encoding");
+        int bytesPerSample = bits / 8, frames = size / (bytesPerSample * channels);
+        if (frames < 1) throw new IOException("WAV contains no audio");
+        float[] mono = new float[frames];
+        for (int frame = 0; frame < frames; frame++) {
+            double sum = 0;
+            for (int channel = 0; channel < channels; channel++) {
+                int at = offset + (frame * channels + channel) * bytesPerSample;
+                float value;
+                if (format == 3) value = b.getFloat(at);
+                else if (bits == 8) value = ((b.get(at) & 255) - 128) / 128f;
+                else if (bits == 16) value = b.getShort(at) / 32768f;
+                else if (bits == 24) {
+                    int sample = (b.get(at) & 255) | ((b.get(at + 1) & 255) << 8) | (b.get(at + 2) << 16);
+                    value = sample / 8388608f;
+                } else value = b.getInt(at) / 2147483648f;
+                sum += Float.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+            }
+            mono[frame] = (float) (sum / channels);
+        }
+        return new PcmData(mono, rate);
+    }
+
+    private void loadSampleData(int index, String dataUrl) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0 || dataUrl.length() > 90 * 1024 * 1024) throw new IOException("Invalid embedded audio");
+            byte[] data = Base64.getDecoder().decode(dataUrl.substring(comma + 1));
+            PcmData pcm = parseWav(data);
+            nSample(index, pcm.samples, pcm.sampleRate);
+        } catch (Exception e) {
+            toast("Could not load embedded audio: " + e.getMessage());
+        }
+    }
+
     private void play() {
+        if (songMode && (project.optJSONArray("clips") == null || project.optJSONArray("clips").length() == 0)) {
+            toast("Add a pattern clip in Song before starting Song mode");
+            return;
+        }
         playing = true;
         s[8] = 1;
-        synchronized (lock) { nReset(); }
+        songPosition = songMode ? Math.max(0, s[7]) : 0;
+        songFramesRemaining = 0;
+        countInStepsRemaining = countInEnabled ? 16 : 0;
+        countInFramesRemaining = 0;
+        metronomeSamples = 0;
+        lastRenderedStep = -1;
+        synchronized (lock) {
+            nReset();
+            if (countInStepsRemaining > 0) nNotes(new int[0]);
+            else if (songMode) syncSongEvents(songPosition);
+        }
         audio = new Thread(() -> {
             int min = AudioTrack.getMinBufferSize(44100, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
             AudioTrack t = new AudioTrack(
@@ -225,18 +293,152 @@ public class Main extends Activity {
                     new AudioFormat.Builder().setSampleRate(44100).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
                     Math.max(min, s[18] == 0 ? 4096 : 8192), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
-            short[] buf = new short[512];
+            short[] buffer = new short[512];
             t.play();
             while (playing) {
+                short[] output = buffer;
+                int count = buffer.length;
                 synchronized (lock) {
-                    s[7] = nRender(buf, s[9], project.optInt("swing"), s[6]);
+                    if (countInStepsRemaining > 0) {
+                        if (countInFramesRemaining <= 0) {
+                            int countInPosition = 16 - countInStepsRemaining;
+                            countInFramesRemaining = 44100.0 * 150.0 / Math.max(400, s[9])
+                                    * (countInPosition % 2 == 0 ? 1 + s[19] / 100.0 : 1 - s[19] / 100.0);
+                            if (countInPosition % 4 == 0) triggerMetronome(countInPosition);
+                        }
+                        count = Math.max(1, Math.min(buffer.length, (int) Math.ceil(countInFramesRemaining)));
+                        if (count != buffer.length) output = new short[count];
+                        nRender(output, s[9], 0, 1);
+                        countInFramesRemaining -= count;
+                        if (countInFramesRemaining <= 0) countInStepsRemaining--;
+                        if (countInStepsRemaining == 0) {
+                            nReset();
+                            if (songMode) syncSongEvents(songPosition);
+                            else sync();
+                            songFramesRemaining = 0;
+                            lastRenderedStep = -1;
+                        }
+                    } else if (songMode) {
+                        if (songFramesRemaining <= 0) {
+                            syncSongEvents(songPosition);
+                            if (songPosition % 4 == 0) triggerMetronome(songPosition);
+                            double base = 44100.0 * 150.0 / Math.max(400, s[9]);
+                            songFramesRemaining = base * (songPosition % 2 == 0
+                                    ? 1 + s[19] / 100.0 : 1 - s[19] / 100.0);
+                        }
+                        count = Math.max(1, Math.min(buffer.length, (int) Math.ceil(songFramesRemaining)));
+                        if (count != buffer.length) output = new short[count];
+                        nRender(output, s[9], 0, 1);
+                        songFramesRemaining -= count;
+                        if (songFramesRemaining <= 0) advanceSongPosition();
+                        s[7] = songPosition;
+                    } else {
+                        s[7] = nRender(output, s[9], s[19], s[6]);
+                        if (s[7] != lastRenderedStep) {
+                            lastRenderedStep = s[7];
+                            if (s[7] % 4 == 0) triggerMetronome(s[7]);
+                        }
+                    }
                 }
-                t.write(buf, 0, buf.length);
+                mixMetronome(output, count);
+                t.write(output, 0, count);
                 view.postInvalidate();
             }
             t.release();
+            if (!playing) runOnUiThread(() -> { s[8] = 0; view.invalidate(); });
         });
         audio.start();
+    }
+
+    private void triggerMetronome(int position) {
+        if (!metronome && countInStepsRemaining <= 0) return;
+        metronomeFrequency = position % 16 == 0 ? 1760 : 1175;
+        metronomeSamples = 2205;
+        metronomePhase = 0;
+    }
+
+    private void mixMetronome(short[] output, int count) {
+        for (int i = 0; i < count && metronomeSamples > 0; i++) {
+            double envelope = metronomeSamples / 2205.0;
+            double wave = Math.sin(2 * Math.PI * metronomeFrequency * metronomePhase / 44100.0);
+            int sample = output[i] + (int) (wave * envelope * 4200);
+            output[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, sample));
+            metronomePhase++;
+            metronomeSamples--;
+        }
+    }
+
+    private void advanceSongPosition() {
+        int next = songPosition + 1;
+        JSONArray clips = project.optJSONArray("clips");
+        int end = Math.max(16, project.optInt("bars", 16) * 16);
+        if (clips != null) for (int i = 0; i < clips.length(); i++) {
+            JSONObject clip = clips.optJSONObject(i);
+            if (clip != null) end = Math.max(end, clip.optInt("s") + clip.optInt("l"));
+        }
+        if (loopEnabled) {
+            int a = Math.max(0, project.optInt("loopA", 0) * 16);
+            int b = Math.max(a + 1, project.optInt("loopB", 4) * 16);
+            if (next >= b) next = a;
+        } else if (next >= end) {
+            playing = false;
+            s[8] = 0;
+        }
+        songPosition = next;
+    }
+
+    private void syncSongEvents(int position) {
+        JSONArray clips = project.optJSONArray("clips");
+        JSONArray patterns = project.optJSONArray("pats");
+        JSONArray channels = project.optJSONArray("ch");
+        int[] events = new int[8192 * 5];
+        int count = 0;
+        if (clips != null && patterns != null && channels != null) {
+            JSONObject mutedPatterns = project.optJSONObject("pm");
+            for (int ci = 0; ci < clips.length(); ci++) {
+                JSONObject clip = clips.optJSONObject(ci);
+                if (clip == null) continue;
+                int start = Math.max(0, clip.optInt("s"));
+                int length = Math.max(0, clip.optInt("l"));
+                if (position < start || position >= start + length) continue;
+                String target = clip.optString("t", "");
+                if (target.matches("p[0-9]+")) {
+                    if (mutedPatterns != null && mutedPatterns.optBoolean(target)) continue;
+                    int patternIndex;
+                    try { patternIndex = Integer.parseInt(target.substring(1)); }
+                    catch (NumberFormatException ignored) { continue; }
+                    JSONObject pattern = patterns.optJSONObject(patternIndex);
+                    if (pattern == null) continue;
+                    JSONArray lens = project.optJSONArray("lens");
+                    int patternLength = lens == null ? 16 : Math.max(1, lens.optInt(patternIndex, 16));
+                    int step = (position - start) % patternLength;
+                    for (int channel = 0; channel < channels.length(); channel++) {
+                        JSONArray notes = pattern.optJSONArray(String.valueOf(channel));
+                        for (int ni = 0; notes != null && ni < notes.length() && count + 5 <= events.length; ni++) {
+                            JSONArray note = notes.optJSONArray(ni);
+                            if (note == null || note.optInt(0, -1) != step) continue;
+                            events[count++] = 0;
+                            events[count++] = channel;
+                            events[count++] = note.optInt(1, 60);
+                            events[count++] = Math.max(1, Math.min(512, note.optInt(2, 1)));
+                            events[count++] = Math.max(1, Math.min(100, (int) (note.optDouble(3, .9) * 100)));
+                        }
+                    }
+                } else if (position == start) {
+                    for (int channel = 0; channel < channels.length() && count + 5 <= events.length; channel++) {
+                        JSONObject instrument = channels.optJSONObject(channel);
+                        if (instrument == null || !target.equals(instrument.optString("id"))
+                                || !"audio".equals(instrument.optString("type"))) continue;
+                        events[count++] = 0;
+                        events[count++] = channel;
+                        events[count++] = instrument.optInt("base", 60);
+                        events[count++] = Math.max(1, Math.min(512, length));
+                        events[count++] = 90;
+                    }
+                }
+            }
+        }
+        nNotes(Arrays.copyOf(events, count));
     }
 
     private void halt() {
@@ -244,13 +446,49 @@ public class Main extends Activity {
         s[8] = 0;
         if (audio != null) try { audio.join(); } catch (InterruptedException ignored) { }
         audio = null;
+        songFramesRemaining = 0;
         view.invalidate();
     }
 
     private void saveUi() {
         getPreferences(MODE_PRIVATE).edit().putInt("top", s[12]).putInt("bottom", s[13])
                 .putInt("velocity", s[14]).putInt("oled", s[16]).putInt("zoom", s[17])
-                .putInt("latency", s[18]).apply();
+                .putInt("latency", s[18]).putBoolean("song", songMode).putBoolean("loop", loopEnabled)
+                .putBoolean("metronome", metronome).putBoolean("countIn", countInEnabled).apply();
+    }
+
+    private void checkpoint() {
+        if (project == null) return;
+        String snapshot = project.toString();
+        if (!undoStack.isEmpty() && undoStack.peekLast().equals(snapshot)) return;
+        undoStack.addLast(snapshot);
+        while (undoStack.size() > 30) undoStack.removeFirst();
+        redoStack.clear();
+    }
+
+    private void restoreSnapshot(ArrayDeque<String> source, ArrayDeque<String> destination) {
+        if (source.isEmpty()) { toast("Nothing to undo"); return; }
+        try {
+            destination.addLast(project.toString());
+            while (destination.size() > 30) destination.removeFirst();
+            halt();
+            JSONObject snapshot = new JSONObject(source.removeLast());
+            int previousTab = s[11], previousTrack = s[21], previousPattern = pat;
+            int previousNoteTrack = s[10];
+            load(snapshot);
+            s[11] = previousTab;
+            s[21] = Math.max(0, Math.min(previousTrack, Math.max(0, s[5] - 1)));
+            JSONArray patterns = project.optJSONArray("pats");
+            pat = patterns == null || patterns.length() == 0 ? 0 : Math.min(previousPattern, patterns.length() - 1);
+            s[20] = pat;
+            s[10] = previousNoteTrack >= 0 && previousNoteTrack < s[5]
+                    && wave(project.optJSONArray("ch").optJSONObject(previousNoteTrack)) != 0
+                    ? previousNoteTrack : -1;
+            sync();
+            view.invalidate();
+        } catch (Exception e) {
+            toast("Could not restore edit: " + e.getMessage());
+        }
     }
 
     private void moveTrack(int from, int to) throws JSONException {
@@ -369,23 +607,146 @@ public class Main extends Activity {
         if (s[5] >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
         String[] types = {"Sawtooth", "Square", "Triangle", "Sine"};
         new AlertDialog.Builder(this).setTitle("Add built-in instrument")
-                .setItems(types, (d, which) -> {
-                    try {
-                        synchronized (lock) {
-                            JSONArray ch = project.getJSONArray("ch");
-                            if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
-                            String[] waves = {"sawtooth", "square", "triangle", "sine"};
-                            ch.put(new JSONObject().put("name", types[which]).put("type", waves[which])
-                                    .put("base", 60).put("vol", .5).put("gain", 1)
-                                    .put("mute", false).put("solo", false));
-                            s[5] = ch.length();
-                            s[21] = ch.length() - 1;
-                            sync();
-                        }
-                        view.invalidate();
-                        toast("Added " + types[which]);
-                    } catch (Exception e) { toast("Could not add instrument: " + e.getMessage()); }
-                }).show();
+                .setItems(types, (d, which) -> addBuiltInInstrument(types[which])).show();
+    }
+
+    private void addBuiltInInstrument(String name) {
+        String wave = name.toLowerCase(java.util.Locale.US);
+        if (!wave.equals("sawtooth") && !wave.equals("square") && !wave.equals("triangle") && !wave.equals("sine")) {
+            toast("Unsupported built-in instrument");
+            return;
+        }
+        try {
+            synchronized (lock) {
+                JSONArray ch = project.getJSONArray("ch");
+                if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+                ch.put(new JSONObject().put("name", name).put("type", wave)
+                        .put("base", 60).put("vol", .5).put("gain", 1)
+                        .put("mute", false).put("solo", false));
+                s[5] = ch.length();
+                s[21] = ch.length() - 1;
+                sync();
+            }
+            view.invalidate();
+            toast("Added " + name);
+        } catch (Exception e) { toast("Could not add instrument: " + e.getMessage()); }
+    }
+
+    private void addBuiltInSample(String name) {
+        try {
+            synchronized (lock) {
+                JSONArray ch = project.getJSONArray("ch");
+                if (ch.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+                for (int i = 0; i < ch.length(); i++) {
+                    JSONObject channel = ch.optJSONObject(i);
+                    if (channel != null && name.equals(channel.optString("file"))) {
+                        toast(name + " is already on the rack");
+                        return;
+                    }
+                }
+                ch.put(new JSONObject().put("name", name).put("type", "sample").put("file", name)
+                        .put("id", "kit:" + name).put("vol", .8).put("gain", 1).put("mute", false).put("solo", false));
+                s[5] = ch.length(); s[21] = ch.length() - 1;
+                sample(s[21], name);
+                sync();
+            }
+            view.invalidate();
+            toast("Added " + name);
+        } catch (Exception e) { toast("Could not add sample: " + e.getMessage()); }
+    }
+
+    private void previewSample(String name) {
+        try {
+            if (previewPlayer != null) { previewPlayer.release(); previewPlayer = null; }
+            MediaPlayer player = new MediaPlayer();
+            try (android.content.res.AssetFileDescriptor afd = getAssets().openFd("samples/" + name + ".wav")) {
+                player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            }
+            player.setOnPreparedListener(MediaPlayer::start);
+            player.setOnCompletionListener(mp -> {
+                mp.release();
+                if (previewPlayer == mp) previewPlayer = null;
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                mp.release();
+                if (previewPlayer == mp) previewPlayer = null;
+                runOnUiThread(() -> toast("Could not preview " + name));
+                return true;
+            });
+            previewPlayer = player;
+            player.prepareAsync();
+        } catch (Exception e) { toast("Could not preview " + name + ": " + e.getMessage()); }
+    }
+
+    private void importSongWav(Uri uri) {
+        try {
+            byte[] data;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("Could not read the selected file");
+                data = bytes(in, 16 * 1024 * 1024);
+            }
+            PcmData pcm = parseWav(data);
+            JSONArray channels = project.getJSONArray("ch");
+            if (channels.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+            String name = "Audio " + (channels.length() + 1);
+            String id = "audio-" + System.currentTimeMillis();
+            double duration = pcm.samples.length / (double) pcm.sampleRate;
+            int bars = Math.max(1, (int) Math.ceil(duration * Math.max(40, s[9] / 10.0) / 240.0));
+            synchronized (lock) {
+                channels.put(new JSONObject().put("name", name).put("type", "audio").put("id", id)
+                        .put("data", "data:audio/wav;base64," + Base64.getEncoder().encodeToString(data))
+                        .put("vol", .8).put("gain", 1).put("mute", false).put("solo", false)
+                        .put("bars", bars));
+                int channelIndex = channels.length() - 1;
+                s[5] = channels.length();
+                s[21] = channelIndex;
+                nSample(channelIndex, pcm.samples, pcm.sampleRate);
+                JSONArray clips = project.optJSONArray("clips");
+                if (clips == null) { clips = new JSONArray(); project.put("clips", clips); }
+                int start = Math.max(0, songMode ? s[7] : 0);
+                clips.put(new JSONObject().put("t", id).put("s", start).put("l", bars * 16));
+                project.put("bars", Math.max(project.optInt("bars", 16), (start + bars * 16 + 15) / 16));
+                sync();
+            }
+            s[11] = 2;
+            view.invalidate();
+            toast("Imported " + name + " into Song");
+        } catch (Exception e) { toast("Could not import WAV: " + e.getMessage()); }
+    }
+
+    private void chooseBrowserWav() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/wav");
+        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/wav", "audio/x-wav", "audio/vnd.wave"});
+        pick.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        startActivityForResult(pick, 7);
+    }
+
+    private void importBrowserWav(Uri uri) {
+        try {
+            byte[] data;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("Could not read the selected file");
+                data = bytes(in, 16 * 1024 * 1024);
+            }
+            PcmData pcm = parseWav(data);
+            JSONArray channels = project.getJSONArray("ch");
+            if (channels.length() >= 64) { toast("The native mixer supports up to 64 tracks"); return; }
+            String name = "Imported sample " + (channels.length() + 1);
+            synchronized (lock) {
+                channels.put(new JSONObject().put("name", name).put("type", "sample")
+                        .put("id", "sample-" + System.currentTimeMillis())
+                        .put("data", "data:audio/wav;base64," + Base64.getEncoder().encodeToString(data))
+                        .put("vol", .8).put("gain", 1).put("mute", false).put("solo", false));
+                int channelIndex = channels.length() - 1;
+                s[5] = channels.length();
+                s[21] = channelIndex;
+                nSample(channelIndex, pcm.samples, pcm.sampleRate);
+                sync();
+            }
+            view.invalidate();
+            toast("Imported " + name);
+        } catch (Exception e) { toast("Could not import sample: " + e.getMessage()); }
     }
 
     private void adjustTrackVolume(int direction) throws JSONException {
@@ -737,7 +1098,31 @@ public class Main extends Activity {
     }
 
     private void tap(int id) throws JSONException {
+        if (id != 100 && (id < 200 || id > 208) && id != 221 && id != 222) checkpoint();
         if (id == 100) { if (playing) halt(); else play(); }
+        else if (id == 220) {
+            if (playing) halt();
+            songMode = !songMode;
+            s[7] = songMode ? songPosition : 0;
+            saveUi();
+            view.invalidate();
+            toast(songMode ? "Song mode" : "Pattern mode");
+        }
+        else if (id == 221) restoreSnapshot(undoStack, redoStack);
+        else if (id == 222) restoreSnapshot(redoStack, undoStack);
+        else if (id == 223) { metronome = !metronome; saveUi(); view.invalidate(); }
+        else if (id == 224) { countInEnabled = !countInEnabled; saveUi(); view.invalidate(); }
+        else if (id == 225) {
+            loopEnabled = !loopEnabled;
+            if (loopEnabled && project.optInt("loopB", 0) <= project.optInt("loopA", 0)) {
+                project.put("loopA", 0); project.put("loopB", Math.min(4, Math.max(4, project.optInt("bars", 16))));
+            }
+            saveUi(); view.invalidate();
+        }
+        else if (id == 226) {
+            s[16] = s[16] == 0 ? 1 : 0;
+            saveUi(); view.invalidate();
+        }
         else if (id >= 200 && id <= 208) {
             s[11] = id - 200; s[15] = 0; s[3] = s[4] = 0;
             if (s[11] == 1) {
@@ -903,6 +1288,7 @@ public class Main extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (uri == null) return;
         try {
@@ -914,6 +1300,10 @@ public class Main extends Activity {
                 finishMidiImport(uri);
             } else if (request == 5) {
                 exportPatternWav(uri);
+            } else if (request == 6) {
+                importSongWav(uri);
+            } else if (request == 7) {
+                importBrowserWav(uri);
             } else if (request == 3) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                     out.write(project.toString().getBytes("UTF-8"));
@@ -929,6 +1319,10 @@ public class Main extends Activity {
     protected void onPause() {
         super.onPause();
         halt();
+        if (previewPlayer != null) {
+            previewPlayer.release();
+            previewPlayer = null;
+        }
         try (OutputStream out = openFileOutput("rc74.tmp", MODE_PRIVATE)) {
             out.write(project.toString().getBytes("UTF-8"));
             out.close();
@@ -955,6 +1349,16 @@ public class Main extends Activity {
         return o.toByteArray();
     }
 
+    private static byte[] bytes(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[65536];
+        for (int count; (count = in.read(buffer)) > 0; ) {
+            if (out.size() > maxBytes - count) throw new IOException("WAV exceeds the 16 MB import limit");
+            out.write(buffer, 0, count);
+        }
+        return out.toByteArray();
+    }
+
     private static String text(InputStream in) throws IOException {
         try (InputStream i = in) { return new String(bytes(i), "UTF-8"); }
     }
@@ -968,6 +1372,21 @@ public class Main extends Activity {
         private float navScroll;
         private boolean toolbarGesture;
         private float toolbarScroll;
+        private JSONObject songDragClip;
+        private float pageDownX, pageDownY;
+        private float pageLastX, pageLastY;
+        private int songTool;
+        private int songSnap = 16;
+        private float songZoom = 1f;
+        private int pageTouchMode;
+        private int songDragLane;
+        private int songOriginalStart;
+        private int songOriginalLength;
+        private String songOriginalTarget;
+        private int browserFilter;
+        private String browserQuery = "";
+        private String[] browserSamples;
+        private boolean pageDragging;
 
         Surface(Context c) { super(c); }
 
@@ -991,7 +1410,7 @@ public class Main extends Activity {
                 case 720: return "Edit notebook"; case 721: return "Clear notebook";
                 case 730: return "Export audio";                 case 731: return "Export the current pattern as a 44.1 kHz mono WAV file.";
                 case 740: return "Start a new project? Current unsaved work is kept until confirmed."; case 741: return "Create new project"; case 742: return "Cancel";
-                        case 750: return "Song arrangement — not yet available in the native build"; case 751: return "Track mixer"; case 752: return "Built-in samples and instruments"; case 753: return "Project files"; case 754: return "Settings"; case 755: return "Credits"; case 756: return "Session notebook"; case 757: return "Native workspace";
+                        case 750: return "Song arrangement"; case 751: return "Track mixer"; case 752: return "Built-in samples and instruments"; case 753: return "Project files"; case 754: return "Settings"; case 755: return "Credits"; case 756: return "Session notebook"; case 757: return "Native workspace";
                         case 758: return "Add sample track"; case 759: return "Add synth track";
                         case 606: return "Volume −"; case 607: return "Volume +";
                         case 608: return "Previous track"; case 609: return "Next track";
@@ -1028,11 +1447,12 @@ public class Main extends Activity {
                     playing ? "Stop" : "Play",
                     String.format(java.util.Locale.US, "%03d:%d:%d", s[7] / 16 + 1,
                             (s[7] % 16) / 4 + 1, s[7] % 4 + 1),
-                    "Pattern mode", "BPM",
+                    songMode ? "Song mode" : "Pattern mode", "BPM",
                     String.format(java.util.Locale.US, "%.1f", s[9] / 10.0),
                     "Tap", "Swing", String.valueOf(s[19]),
                     "Pat " + (pat + 1), "Len", String.valueOf(s[6]),
-                    "Undo", "Redo", "Metro", "Count-in", "Loop", "Track", "Unsolo", "Viz"
+                    "Undo", "Redo", metronome ? "Metro on" : "Metro", countInEnabled ? "Count-in on" : "Count-in",
+                    loopEnabled ? "Loop on" : "Loop", "Track", "Unsolo", "Viz"
             };
         }
 
@@ -1047,13 +1467,20 @@ public class Main extends Activity {
         private int transportAction(int item) {
             switch (item) {
                 case 0: return 100;
+                case 2: return 220;
                 case 4: return 123;
                 case 5: return 121;
                 case 7: return 122;
                 case 8: return 120;
                 case 10: return 124;
+                case 11: return 221;
+                case 12: return 222;
+                case 13: return 223;
+                case 14: return 224;
+                case 15: return 225;
                 case 16: return 180;
                 case 17: return 198;
+                case 18: return 226;
                 default: return -1;
             }
         }
@@ -1113,6 +1540,689 @@ public class Main extends Activity {
             }
             paint.setTypeface(Typeface.DEFAULT);
             canvas.restore();
+        }
+
+        private float pageTop() { return 68 + (s[12] != 0 ? 58 : 24) + 10; }
+        private float pageBottom() { return s[1] - (s[13] != 0 ? 66 : 24) - 6; }
+
+        private void pageButton(Canvas canvas, String text, float x, float y, float width, boolean active) {
+            paint.setColor(active ? 0xffffb238 : 0xff2c3948);
+            canvas.drawRoundRect(x, y, x + width, y + 26, 3, 3, paint);
+            paint.setColor(active ? 0xff12171c : 0xffe8edf2);
+            paint.setTextSize(10);
+            canvas.drawText(text, x + (width - paint.measureText(text)) / 2, y + 17, paint);
+        }
+
+        private JSONArray projectClips() throws JSONException {
+            JSONArray clips = project.optJSONArray("clips");
+            if (clips == null) { clips = new JSONArray(); project.put("clips", clips); }
+            return clips;
+        }
+
+        private int songLaneAt(float y) {
+            float first = pageTop() + 63 + 25;
+            int lane = (int) Math.floor((y - first + s[4]) / 38f);
+            return lane >= 0 && lane < songLaneCount() ? lane : -1;
+        }
+
+        private int songStepAt(float x) {
+            float step = (x - 112 + s[3]) * 16f / (52f * songZoom);
+            return Math.max(0, Math.min(8191, Math.round(step / songSnap) * songSnap));
+        }
+
+        private JSONObject songClipAt(float x, float y) {
+            int lane = songLaneAt(y);
+            if (lane < 0 || x < 112) return null;
+            String target = songLaneTarget(lane);
+            float step = (x - 112 + s[3]) * 16f / (52f * songZoom);
+            JSONArray clips = project.optJSONArray("clips");
+            for (int i = clips == null ? -1 : clips.length() - 1; i >= 0; i--) {
+                JSONObject clip = clips.optJSONObject(i);
+                if (clip != null && target.equals(clip.optString("t"))
+                        && step >= clip.optInt("s") && step < clip.optInt("s") + clip.optInt("l")) return clip;
+            }
+            return null;
+        }
+
+        private void placeSongClip(JSONObject clip) throws JSONException {
+            int start = Math.max(0, clip.optInt("s"));
+            int end = start + Math.max(1, clip.optInt("l"));
+            String target = clip.optString("t");
+            JSONArray original = projectClips(), next = new JSONArray();
+            for (int i = 0; i < original.length(); i++) {
+                JSONObject other = original.optJSONObject(i);
+                if (other == null || other == clip || !target.equals(other.optString("t"))
+                        || other.optInt("s") >= end || other.optInt("s") + other.optInt("l") <= start) {
+                    if (other != null) next.put(other);
+                    continue;
+                }
+                int oldStart = other.optInt("s"), oldEnd = oldStart + other.optInt("l");
+                if (oldStart < start) {
+                    other.put("l", start - oldStart);
+                    next.put(other);
+                }
+                if (oldEnd > end) {
+                    next.put(new JSONObject().put("t", target).put("s", end).put("l", oldEnd - end));
+                }
+            }
+            next.put(clip);
+            project.put("clips", next);
+            project.put("bars", Math.max(project.optInt("bars", 16), (end + 15) / 16));
+        }
+
+        private void addSongClip(int lane, int start, int length) {
+            try {
+                String target = lane >= 0 ? songLaneTarget(lane) : "p" + Math.max(0, Math.min(pat,
+                        project.optJSONArray("pats") == null ? 0 : project.optJSONArray("pats").length() - 1));
+                if (target.isEmpty() || !target.startsWith("p")) { toast("Choose a pattern lane to add a pattern clip"); return; }
+                JSONObject clip = new JSONObject().put("t", target).put("s", Math.max(0, start))
+                        .put("l", Math.max(songSnap, length));
+                placeSongClip(clip);
+                songDragClip = clip;
+                view.invalidate();
+            } catch (JSONException e) { toast("Could not add arrangement clip: " + e.getMessage()); }
+        }
+
+        private void duplicateSongClip() {
+            if (songDragClip == null) { toast("Select an arrangement clip first"); return; }
+            try {
+                JSONObject copy = new JSONObject(songDragClip.toString());
+                copy.put("s", songDragClip.optInt("s") + songDragClip.optInt("l"));
+                placeSongClip(copy); songDragClip = copy; view.invalidate();
+            } catch (JSONException e) { toast("Could not duplicate clip: " + e.getMessage()); }
+        }
+
+        private void deleteSongClip() {
+            if (songDragClip == null) { toast("Select an arrangement clip first"); return; }
+            removeSongClip(songDragClip);
+        }
+
+        private void removeSongClip(JSONObject target) {
+            if (target == null) return;
+            JSONArray clips = project.optJSONArray("clips"), next = new JSONArray();
+            for (int i = 0; clips != null && i < clips.length(); i++) {
+                JSONObject clip = clips.optJSONObject(i);
+                if (clip != null && clip != target) next.put(clip);
+            }
+            try { project.put("clips", next); } catch (JSONException e) { toast("Could not delete clip: " + e.getMessage()); }
+            if (songDragClip == target) songDragClip = null;
+            view.invalidate();
+        }
+
+        private void splitSongClip(int at) {
+            if (songDragClip == null) return;
+            int start = songDragClip.optInt("s"), end = start + songDragClip.optInt("l");
+            if (at <= start || at >= end) { toast("Put the song cursor inside the selected clip to split it"); return; }
+            try {
+                songDragClip.put("l", at - start);
+                JSONObject right = new JSONObject(songDragClip.toString()).put("s", at).put("l", end - at);
+                projectClips().put(right); songDragClip = right; view.invalidate();
+            } catch (JSONException e) { toast("Could not split clip: " + e.getMessage()); }
+        }
+
+        private void chooseSongWav() {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/wav");
+            pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/wav", "audio/x-wav", "audio/vnd.wave"});
+            pick.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+            startActivityForResult(pick, 6);
+        }
+
+        private String patternName(int index) {
+            JSONArray names = project.optJSONArray("names");
+            if (names != null && !names.optString(index).isEmpty()) return names.optString(index);
+            return "Pattern " + (index + 1);
+        }
+
+        private int songBars() {
+            int bars = Math.max(4, Math.min(512, project.optInt("bars", 16)));
+            JSONArray clips = project.optJSONArray("clips");
+            for (int i = 0; clips != null && i < clips.length(); i++) {
+                JSONObject clip = clips.optJSONObject(i);
+                if (clip != null) bars = Math.max(bars, Math.min(512, (clip.optInt("s") + clip.optInt("l") + 15) / 16));
+            }
+            return bars;
+        }
+
+        private int songLaneCount() {
+            int count = project.optJSONArray("pats") == null ? 0 : project.optJSONArray("pats").length();
+            JSONArray channels = project.optJSONArray("ch");
+            for (int i = 0; channels != null && i < channels.length(); i++)
+                if ("audio".equals(channels.optJSONObject(i).optString("type"))) count++;
+            return count;
+        }
+
+        private String songLaneTarget(int lane) {
+            JSONArray patterns = project.optJSONArray("pats");
+            if (patterns != null && lane < patterns.length()) return "p" + lane;
+            int audioIndex = lane - (patterns == null ? 0 : patterns.length());
+            JSONArray channels = project.optJSONArray("ch");
+            for (int i = 0; channels != null && i < channels.length(); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                if (!"audio".equals(channel.optString("type"))) continue;
+                if (audioIndex-- == 0) return channel.optString("id");
+            }
+            return "";
+        }
+
+        private String songLaneName(int lane) {
+            String target = songLaneTarget(lane);
+            if (target.startsWith("p")) {
+                try { return patternName(Integer.parseInt(target.substring(1))); }
+                catch (NumberFormatException ignored) { return target; }
+            }
+            JSONArray channels = project.optJSONArray("ch");
+            for (int i = 0; channels != null && i < channels.length(); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                if (channel != null && target.equals(channel.optString("id"))) return channel.optString("name", "Audio");
+            }
+            return "Audio";
+        }
+
+        private void drawSongPage(Canvas canvas) {
+            final float top = pageTop(), left = 112, barWidth = 52 * songZoom, rowHeight = 38, rulerHeight = 25;
+            String[] tools = {"Edit", "Draw", "Erase", "Split", "Hand", "− Zoom", "+ Zoom"};
+            float buttonWidth = Math.max(24, Math.min(58, (s[0] - 40) / 7f));
+            float gap = 4, bx = 8;
+            for (int i = 0; i < tools.length; i++) {
+                pageButton(canvas, tools[i], bx, top, buttonWidth,
+                        i == songTool || (i == 5 && songZoom <= .46f) || (i == 6 && songZoom >= 2.99f));
+                bx += buttonWidth + gap;
+            }
+            String[] actions = {"Add clip", "Duplicate", "Delete", "Split", "Loop", "Import WAV"};
+            buttonWidth = Math.max(24, Math.min(58, (s[0] - 36) / 6f));
+            bx = 8;
+            for (int i = 0; i < actions.length; i++) {
+                pageButton(canvas, actions[i], bx, top + 31, buttonWidth, i == 4 && loopEnabled);
+                bx += buttonWidth + gap;
+            }
+            float rulerY = top + 63, lanesY = rulerY + rulerHeight;
+            paint.setColor(0xff12171c);
+            canvas.drawRect(0, rulerY, s[0], lanesY + Math.max(0, songLaneCount() * rowHeight - s[4]), paint);
+            canvas.drawRect(0, rulerY, left, pageBottom(), paint);
+            paint.setColor(0xff9aa9b8); paint.setTextSize(10);
+            canvas.drawText("TRACK", 10, rulerY + 16, paint);
+            int bars = songBars();
+            for (int bar = 0; bar < bars; bar++) {
+                float x = left + bar * barWidth - s[3];
+                if (x + barWidth < left || x > s[0]) continue;
+                paint.setColor(bar % 4 == 0 ? 0xff44566b : 0xff2c3948);
+                canvas.drawRect(x, rulerY, x + 1, pageBottom(), paint);
+                if (x >= left && x < s[0]) {
+                    paint.setColor(0xff9aa9b8);
+                    canvas.drawText(String.valueOf(bar + 1), x + 4, rulerY + 16, paint);
+                }
+            }
+            JSONArray markers = project.optJSONArray("markers");
+            for (int i = 0; markers != null && i < markers.length(); i++) {
+                JSONObject marker = markers.optJSONObject(i);
+                if (marker == null) continue;
+                float x = left + marker.optInt("step") * barWidth / 16f - s[3];
+                paint.setColor(0xffffb238); canvas.drawRect(x, rulerY, x + 2, pageBottom(), paint);
+                if (x + 4 < s[0]) { paint.setTextSize(9); canvas.drawText(marker.optString("name", "Marker"), x + 3, rulerY - 2, paint); }
+            }
+            for (int lane = 0; lane < songLaneCount(); lane++) {
+                float y = lanesY + lane * rowHeight - s[4];
+                if (y + rowHeight < lanesY || y > pageBottom()) continue;
+                paint.setColor(lane % 2 == 0 ? 0xff222c37 : 0xff1e2630);
+                canvas.drawRect(0, y, s[0], y + rowHeight, paint);
+                paint.setColor(0xff2c3948); canvas.drawRect(0, y + rowHeight - 1, s[0], y + rowHeight, paint);
+                paint.setColor(0xffe8edf2); paint.setTextSize(10);
+                String name = songLaneName(lane);
+                canvas.save(); canvas.clipRect(6, y, left - 12, y + rowHeight);
+                canvas.drawText(name, 8, y + 17, paint);
+                canvas.restore();
+                paint.setColor(0xff8a96a2); canvas.drawText(lane < (project.optJSONArray("pats") == null ? 0 : project.optJSONArray("pats").length()) ? "Pattern" : "Audio", 8, y + 31, paint);
+            }
+            if (loopEnabled) {
+                int loopStart = Math.max(0, project.optInt("loopA", 0));
+                int loopEnd = Math.max(loopStart + 1, project.optInt("loopB", 4));
+                float loopX = left + loopStart * barWidth - s[3];
+                float loopEndX = left + loopEnd * barWidth - s[3];
+                paint.setColor(0x30ffb238);
+                canvas.drawRect(loopX, rulerY, loopEndX, pageBottom(), paint);
+            }
+            canvas.save();
+            canvas.clipRect(left, lanesY, s[0], pageBottom());
+            int firstStep = Math.max(0, (int) (s[3] * 16f / barWidth) - 1);
+            int lastStep = Math.min(bars * 16, (int) ((s[3] + s[0] - left) * 16f / barWidth) + 2);
+            for (int step = firstStep; step <= lastStep; step++) {
+                float x = left + step * barWidth / 16f - s[3];
+                paint.setColor(step % 16 == 0 ? 0xff44566b : step % 4 == 0 ? 0xff303c49 : 0xff242e38);
+                canvas.drawRect(x, lanesY, x + 1, pageBottom(), paint);
+            }
+            canvas.restore();
+            JSONArray clips = project.optJSONArray("clips");
+            for (int i = 0; clips != null && i < clips.length(); i++) {
+                JSONObject clip = clips.optJSONObject(i);
+                if (clip == null) continue;
+                String target = clip.optString("t");
+                int lane = -1;
+                for (int j = 0; j < songLaneCount(); j++) if (target.equals(songLaneTarget(j))) { lane = j; break; }
+                if (lane < 0) continue;
+                float x = left + clip.optInt("s") * barWidth / 16f - s[3];
+                float y = lanesY + lane * rowHeight - s[4] + 3;
+                float width = Math.max(8, clip.optInt("l") * barWidth / 16f);
+                if (x + width < left || x > s[0] || y + rowHeight < lanesY || y > pageBottom()) continue;
+                paint.setColor(clip == songDragClip ? 0xffffb238 : lane % 2 == 0 ? 0xff62a8ff : 0xff7ad97a);
+                canvas.drawRoundRect(x, y, x + width, y + rowHeight - 3, 3, 3, paint);
+                paint.setColor(0xff12171c); paint.setTextSize(9);
+                canvas.save(); canvas.clipRect(x + 4, y, x + width - 2, y + rowHeight - 3);
+                canvas.drawText(target.startsWith("p") ? patternName(lane) : songLaneName(lane), x + 5, y + 14, paint);
+                canvas.restore();
+            }
+            int cursor = playing && songMode ? songPosition : Math.max(0, s[7]);
+            float head = left + cursor * barWidth / 16f - s[3];
+            paint.setColor(0xffff6b5e); canvas.drawRect(head, rulerY, head + 2, pageBottom(), paint);
+        }
+
+        private void drawMixPage(Canvas canvas) {
+            float top = pageTop(), bottom = pageBottom(), x = 10, width = s[0] - 20;
+            paint.setColor(0xffe8edf2); paint.setTextSize(14);
+            canvas.drawText("Mixer", x, top + 14, paint);
+            float y = top + 24;
+            paint.setColor(0xff12171c); canvas.drawRoundRect(x, y, x + width, y + 57, 4, 4, paint);
+            paint.setColor(0xffffb238); canvas.drawText("Master", x + 10, y + 18, paint);
+            float master = (float) Math.max(0, Math.min(2, project.optDouble("master", 1)));
+            paint.setColor(0xff2c3948); canvas.drawRoundRect(x + 10, y + 31, x + width - 10, y + 44, 5, 5, paint);
+            paint.setColor(0xffffb238); canvas.drawRoundRect(x + 10, y + 31,
+                    x + 10 + (width - 20) * master / 2f, y + 44, 5, 5, paint);
+            paint.setColor(0xffe8edf2); paint.setTextSize(9);
+            canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", master * 100), x + width - 46, y + 21, paint);
+            y += 65 - s[4];
+            JSONArray channels = project.optJSONArray("ch");
+            for (int i = 0; channels != null && i < channels.length(); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                if (channel == null) continue;
+                float rowY = y + i * 58;
+                if (rowY + 54 < top + 87 || rowY > bottom) continue;
+                paint.setColor(i == s[21] ? 0xff263544 : 0xff1e2630);
+                canvas.drawRoundRect(x, rowY, x + width, rowY + 52, 4, 4, paint);
+                paint.setColor(0xffe8edf2); paint.setTextSize(11);
+                String name = channel.optString("name", "Track " + (i + 1));
+                canvas.save(); canvas.clipRect(x + 8, rowY, x + width - 116, rowY + 24);
+                canvas.drawText(name, x + 10, rowY + 17, paint); canvas.restore();
+                paint.setTextSize(9);
+                drawMixToggle(canvas, x + width - 106, rowY + 4, "M", channel.optBoolean("mute"));
+                drawMixToggle(canvas, x + width - 56, rowY + 4, "S", channel.optBoolean("solo"));
+                float sx = x + 12, ex = x + width - 12, sy = rowY + 34;
+                paint.setColor(0xff2c3948); canvas.drawRoundRect(sx, sy, ex, sy + 9, 4, 4, paint);
+                float level = (float) Math.max(0, Math.min(4, channel.optDouble("vol", .8))) / 4f;
+                paint.setColor(i == s[21] ? 0xffffb238 : 0xff62a8ff);
+                canvas.drawRoundRect(sx, sy, sx + (ex - sx) * level, sy + 9, 4, 4, paint);
+                paint.setColor(0xff9aa9b8);
+                canvas.drawText(String.format(java.util.Locale.US, "%.0f%%", level * 400), ex - 30, rowY + 19, paint);
+            }
+        }
+
+        private void drawMixToggle(Canvas canvas, float x, float y, String label, boolean on) {
+            paint.setColor(on ? 0xffffb238 : 0xff2c3948);
+            canvas.drawRoundRect(x, y, x + 42, y + 22, 3, 3, paint);
+            paint.setColor(on ? 0xff12171c : 0xffe8edf2);
+            paint.setTextSize(10); canvas.drawText(label, x + 17, y + 15, paint);
+        }
+
+        private void drawBrowserPage(Canvas canvas) {
+            float top = pageTop(), bottom = pageBottom();
+            String[] filters = {"All", "Samples", "Instruments", "Search"};
+            float filterWidth = Math.max(34, (s[0] - 28) / 4f);
+            float x = 8;
+            for (int i = 0; i < filters.length; i++) {
+                pageButton(canvas, filters[i], x, top, filterWidth, i < 3 && browserFilter == i);
+                x += filterWidth + 4;
+            }
+            float actionWidth = Math.max(56, (s[0] - 20) / 2f);
+            pageButton(canvas, "Import WAV", 8, top + 30, actionWidth, false);
+            pageButton(canvas, "+ Instrument", 12 + actionWidth, top + 30, actionWidth, false);
+            float y = top + 62 - s[4];
+            if (browserFilter != 2) {
+                if (browserSamples == null) {
+                    try {
+                        ArrayList<String> files = new ArrayList<>();
+                        String[] assets = getAssets().list("samples");
+                        if (assets != null) for (String file : assets)
+                            if (file.toLowerCase(java.util.Locale.US).endsWith(".wav"))
+                                files.add(file.substring(0, file.length() - 4));
+                        Collections.sort(files, String.CASE_INSENSITIVE_ORDER);
+                        browserSamples = files.toArray(new String[0]);
+                    } catch (IOException e) { browserSamples = new String[0]; }
+                }
+                for (String name : browserSamples) {
+                    if (browserQuery.length() > 0 && !name.toLowerCase(java.util.Locale.US).contains(browserQuery)) continue;
+                    if (y + 34 < top + 60) { y += 35; continue; }
+                    if (y > bottom) break;
+                    paint.setColor(0xff1e2630); canvas.drawRoundRect(8, y, s[0] - 8, y + 32, 3, 3, paint);
+                    paint.setColor(0xffe8edf2); paint.setTextSize(10);
+                    canvas.save(); canvas.clipRect(14, y, s[0] - 116, y + 32);
+                    canvas.drawText(name, 14, y + 20, paint); canvas.restore();
+                    pageButton(canvas, "Prev", s[0] - 108, y + 3, 48, false);
+                    pageButton(canvas, "Add", s[0] - 56, y + 3, 48, false);
+                    y += 35;
+                }
+            }
+            if (browserFilter != 1) {
+                if (y + 34 >= top + 60 && y < bottom) {
+                    paint.setColor(0xff9aa9b8); paint.setTextSize(10);
+                    canvas.drawText("Built-in instruments", 10, y + 14, paint);
+                    y += 19;
+                    String[] instruments = {"Sine", "Sawtooth", "Square", "Triangle"};
+                    float bw = Math.max(56, (s[0] - 24) / 2f);
+                    for (int i = 0; i < instruments.length; i++)
+                        pageButton(canvas, instruments[i], 8 + (i % 2) * (bw + 4),
+                                y + (i / 2) * 30, bw, false);
+                }
+            }
+        }
+
+        private void drawNativePage(Canvas canvas) {
+            if (s[11] < 2 || s[11] > 4) return;
+            float top = 68 + (s[12] != 0 ? 58 : 24), bottom = s[1] - (s[13] != 0 ? 66 : 24);
+            paint.setColor(s[16] != 0 ? 0xff000000 : 0xff1a2129);
+            canvas.drawRect(0, top, s[0], bottom, paint);
+            if (s[11] == 2) drawSongPage(canvas);
+            else if (s[11] == 3) drawMixPage(canvas);
+            else drawBrowserPage(canvas);
+        }
+
+        private boolean onNativePageTouch(MotionEvent event, float x, float y) {
+            if (s[11] == 2) return onSongTouch(event, x, y);
+            if (s[11] == 3) return onMixTouch(event, x, y);
+            if (s[11] == 4) return onBrowserTouch(event, x, y);
+            return false;
+        }
+
+        private boolean onSongTouch(MotionEvent event, float x, float y) {
+            float top = pageTop(), rulerY = top + 63, lanesY = rulerY + 25;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                checkpoint();
+                pageDownX = pageLastX = x; pageDownY = pageLastY = y;
+                pageDragging = false; pageTouchMode = 0;
+                if (y < top + 60) { pageTouchMode = 6; return true; }
+                if (songTool == 4 && y >= rulerY) { pageTouchMode = 5; return true; }
+                if (y >= rulerY && y < lanesY) { pageTouchMode = 10; return true; }
+                if (y >= lanesY && y < pageBottom()) {
+                    int lane = songLaneAt(y);
+                    JSONObject clip = songClipAt(x, y);
+                    songDragLane = lane;
+                    if (clip != null) {
+                        songDragClip = clip;
+                        songOriginalStart = clip.optInt("s");
+                        songOriginalLength = Math.max(1, clip.optInt("l"));
+                        songOriginalTarget = clip.optString("t");
+                        float startX = 112 + songOriginalStart * 52f * songZoom / 16f - s[3];
+                        float endX = startX + songOriginalLength * 52f * songZoom / 16f;
+                        pageTouchMode = songTool == 2 ? 11 : x - startX < 7 ? 2 : endX - x < 7 ? 3 : 1;
+                        return true;
+                    }
+                    if (songTool == 1 && lane >= 0 && songLaneTarget(lane).startsWith("p")) {
+                        addSongClip(lane, songStepAt(x), songSnap);
+                        pageTouchMode = 4;
+                    } else if (songTool == 2) {
+                        songDragClip = null;
+                        pageTouchMode = 11;
+                    } else {
+                        songDragClip = null;
+                        pageTouchMode = 5;
+                    }
+                    return true;
+                }
+                pageTouchMode = 5;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = x - pageDownX, dy = y - pageDownY;
+                if (!pageDragging && Math.hypot(dx, dy) > 8) {
+                    pageDragging = true;
+                    if (pageTouchMode == 1 && songTool == 0) pageTouchMode = 7;
+                    else if (pageTouchMode == 2 && songTool == 0) pageTouchMode = 8;
+                    else if (pageTouchMode == 10 && loopEnabled) pageTouchMode = 9;
+                    else if (pageTouchMode != 4 && pageTouchMode != 11) pageTouchMode = 5;
+                }
+                if (!pageDragging) return true;
+                try {
+                    if (pageTouchMode == 11) {
+                        JSONObject erase = songClipAt(x, y);
+                        if (erase != null) { songDragClip = erase; removeSongClip(erase); }
+                    } else if (pageTouchMode == 5) {
+                        s[3] = Math.max(0, Math.min(songBars() * 52 * songZoom,
+                                s[3] + Math.round(pageLastX - x)));
+                        s[4] = Math.max(0, Math.min(Math.max(0, songLaneCount() * 38 - (pageBottom() - lanesY)),
+                                s[4] + Math.round(pageLastY - y)));
+                    } else if (pageTouchMode == 7 || pageTouchMode == 8 || pageTouchMode == 4) {
+                        if (songDragClip != null) {
+                            int delta = Math.round((x - pageDownX) * 16f / (52f * songZoom) / songSnap) * songSnap;
+                            if (pageTouchMode == 8) {
+                                int start = Math.max(0, songOriginalStart + delta);
+                                songDragClip.put("s", start);
+                                songDragClip.put("l", Math.max(songSnap, songOriginalStart + songOriginalLength - start));
+                            } else if (pageTouchMode == 4) {
+                                int start = songDragClip.optInt("s");
+                                songDragClip.put("l", Math.max(songSnap, songStepAt(x) - start + songSnap));
+                            } else {
+                                songDragClip.put("s", Math.max(0, songOriginalStart + delta));
+                                int targetLane = songLaneAt(y);
+                                if (targetLane >= 0) {
+                                    String target = songLaneTarget(targetLane);
+                                    if (target.startsWith("p") == songOriginalTarget.startsWith("p")) songDragClip.put("t", target);
+                                }
+                            }
+                        }
+                    } else if (pageTouchMode == 9) {
+                        int first = Math.min(songStepAt(pageDownX), songStepAt(x)) / 16;
+                        int last = Math.max(songStepAt(pageDownX), songStepAt(x)) / 16 + 1;
+                        project.put("loopA", Math.max(0, first)); project.put("loopB", Math.max(first + 1, last));
+                    }
+                } catch (JSONException e) { toast("Could not edit Song: " + e.getMessage()); }
+                pageLastX = x; pageLastY = y;
+                invalidate();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                try {
+                    if (pageTouchMode == 6 && !pageDragging) songToolbarTap(x, y, top);
+                    else if (pageTouchMode == 10 && !pageDragging) {
+                        s[7] = songStepAt(x);
+                        if (playing && songMode) { halt(); play(); }
+                    } else if (pageTouchMode == 10 && pageDragging && loopEnabled) {
+                        saveUi();
+                    } else if (pageTouchMode == 1 && !pageDragging) {
+                        if (songTool == 2) deleteSongClip();
+                        else if (songTool == 3) splitSongClip(songStepAt(x));
+                    } else if ((pageTouchMode == 2 || pageTouchMode == 3) && !pageDragging) {
+                        if (songTool == 2) deleteSongClip();
+                        else if (songTool == 3) splitSongClip(songStepAt(x));
+                    } else if (pageTouchMode == 11 && !pageDragging && songDragClip != null) {
+                        deleteSongClip();
+                    }
+                    if (songDragClip != null && pageDragging && pageTouchMode != 5) {
+                        placeSongClip(songDragClip);
+                        view.invalidate();
+                    }
+                } catch (JSONException e) { toast("Could not edit Song: " + e.getMessage()); }
+                pageTouchMode = 0; pageDragging = false;
+                return true;
+            }
+            return true;
+        }
+
+        private void songToolbarTap(float x, float y, float top) {
+            if (y < top + 29) {
+                float width = Math.max(24, Math.min(58, (s[0] - 40) / 7f));
+                int item = (int) ((x - 8) / (width + 4));
+                if (item < 0 || item >= 7) return;
+                if (item < 5) songTool = item;
+                else if (item == 5) songZoom = Math.max(.45f, songZoom / 1.25f);
+                else songZoom = Math.min(3f, songZoom * 1.25f);
+            } else {
+                float width = Math.max(24, Math.min(58, (s[0] - 36) / 6f));
+                int item = (int) ((x - 8) / (width + 4));
+                if (item < 0 || item >= 6) return;
+                JSONArray patterns = project.optJSONArray("pats");
+                int lane = patterns == null ? -1 : Math.max(0, Math.min(pat, patterns.length() - 1));
+                int at = Math.max(0, s[7]);
+                if (item == 0) addSongClip(lane, at, songSnap);
+                else if (item == 1) duplicateSongClip();
+                else if (item == 2) deleteSongClip();
+                else if (item == 3) splitSongClip(at);
+                else if (item == 4) {
+                    loopEnabled = !loopEnabled;
+                    try {
+                        if (loopEnabled && project.optInt("loopB", 0) <= project.optInt("loopA", 0)) {
+                            project.put("loopA", 0); project.put("loopB", Math.min(4, songBars()));
+                        }
+                    } catch (JSONException e) { toast("Could not set loop region"); }
+                    saveUi();
+                } else if (item == 5) chooseSongWav();
+            }
+            invalidate();
+        }
+
+        private void updateMixValue(float x, float y) {
+            float top = pageTop(), width = s[0] - 40;
+            JSONArray channels = project.optJSONArray("ch");
+            try {
+                if (y >= top + 24 && y < top + 81) {
+                    double value = Math.max(0, Math.min(2, (x - 20) / Math.max(1, width) * 2));
+                    project.put("master", value); sync(); invalidate(); return;
+                }
+                int index = (int) Math.floor((y - (top + 89) + s[4]) / 58f);
+                if (channels == null || index < 0 || index >= channels.length()) return;
+                JSONObject channel = channels.optJSONObject(index);
+                if (channel == null) return;
+                double volume = Math.max(0, Math.min(4, (x - 22) / Math.max(1, width) * 4));
+                channel.put("vol", volume);
+                s[21] = index; sync(); invalidate();
+            } catch (JSONException e) { toast("Could not update mixer value: " + e.getMessage()); }
+        }
+
+        private boolean onMixTouch(MotionEvent event, float x, float y) {
+            int action = event.getActionMasked();
+            float top = pageTop();
+            if (action == MotionEvent.ACTION_DOWN) {
+                checkpoint();
+                pageDownX = pageLastX = x; pageDownY = pageLastY = y;
+                pageDragging = false; pageTouchMode = y >= top + 24 && y < top + 81 ? 1 :
+                        y >= top + 89 ? 2 : 0;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (!pageDragging && Math.hypot(x - pageDownX, y - pageDownY) > 8) pageDragging = true;
+                if (pageDragging && pageTouchMode == 0) s[4] = Math.max(0, Math.min(
+                        Math.max(0, project.optJSONArray("ch").length() * 58 - (pageBottom() - top)),
+                        s[4] + Math.round(pageLastY - y)));
+                else if (pageTouchMode == 1 || pageTouchMode == 2) updateMixValue(x, y);
+                pageLastY = y; invalidate(); return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                if (!pageDragging) {
+                    JSONArray channels = project.optJSONArray("ch");
+                    float width = s[0] - 20;
+                    if (y >= top + 24 && y < top + 81) updateMixValue(x, y);
+                    else if (y >= top + 89 && channels != null) {
+                        int index = (int) Math.floor((y - (top + 89) + s[4]) / 58f);
+                        if (index >= 0 && index < channels.length()) {
+                            JSONObject channel = channels.optJSONObject(index);
+                            if (channel != null) try {
+                                if (x >= s[0] - 116 && x < s[0] - 64) channel.put("mute", !channel.optBoolean("mute"));
+                                else if (x >= s[0] - 66 && x < s[0] - 14) channel.put("solo", !channel.optBoolean("solo"));
+                                else if (y >= top + 89 + index * 58 - s[4] + 30) updateMixValue(x, y);
+                                s[21] = index; sync();
+                            } catch (JSONException e) { toast("Could not update track: " + e.getMessage()); }
+                        }
+                    }
+                }
+                pageTouchMode = 0; pageDragging = false; invalidate(); return true;
+            }
+            return true;
+        }
+
+        private void searchBrowser() {
+            EditText input = new EditText(Main.this);
+            input.setSingleLine(true); input.setText(browserQuery);
+            new AlertDialog.Builder(Main.this).setTitle("Search samples").setView(input)
+                    .setNegativeButton("Cancel", null).setPositiveButton("Search", (dialog, which) -> {
+                        browserQuery = input.getText().toString().trim().toLowerCase(java.util.Locale.US);
+                        s[4] = 0; invalidate();
+                    }).show();
+        }
+
+        private boolean onBrowserTouch(MotionEvent event, float x, float y) {
+            int action = event.getActionMasked();
+            float top = pageTop();
+            if (action == MotionEvent.ACTION_DOWN) {
+                checkpoint();
+                pageDownX = pageLastX = x; pageDownY = pageLastY = y;
+                pageDragging = false; return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (!pageDragging && Math.hypot(x - pageDownX, y - pageDownY) > 8) pageDragging = true;
+                if (pageDragging) s[4] = Math.max(0, s[4] + Math.round(pageLastY - y));
+                pageLastY = y; invalidate(); return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                if (!pageDragging && y >= top && y < top + 29) {
+                    float buttonWidth = Math.max(34, (s[0] - 28) / 4f);
+                    int item = (int) ((x - 8) / (buttonWidth + 4));
+                    if (item >= 0 && item < 3) browserFilter = item;
+                    else if (item == 3) searchBrowser();
+                    s[4] = 0;
+                } else if (!pageDragging && y >= top + 30 && y < top + 58) {
+                    if (x < s[0] / 2f) chooseBrowserWav();
+                    else browseInstruments();
+                } else if (!pageDragging && browserFilter != 2 && y >= top + 62) {
+                    String name = browserSampleAt(y, top);
+                    if (name != null) {
+                        if (x >= s[0] - 108 && x < s[0] - 60) previewSample(name);
+                        else if (x >= s[0] - 56) addBuiltInSample(name);
+                    } else if (browserFilter != 1 && y >= browserInstrumentStartY(top)) {
+                        addBrowserInstrumentAt(x, y, top);
+                    }
+                } else if (!pageDragging && browserFilter == 2 && y >= top + 62) {
+                    addBrowserInstrumentAt(x, y, top);
+                }
+                pageDragging = false; invalidate(); return true;
+            }
+            return true;
+        }
+
+        private String browserSampleAt(float y, float top) {
+            if (browserSamples == null) {
+                try {
+                    ArrayList<String> files = new ArrayList<>();
+                    String[] assets = getAssets().list("samples");
+                    if (assets != null) for (String file : assets)
+                        if (file.toLowerCase(java.util.Locale.US).endsWith(".wav"))
+                            files.add(file.substring(0, file.length() - 4));
+                    Collections.sort(files, String.CASE_INSENSITIVE_ORDER);
+                    browserSamples = files.toArray(new String[0]);
+                } catch (IOException e) { browserSamples = new String[0]; }
+            }
+            float rowY = top + 62 - s[4];
+            for (String name : browserSamples) {
+                if (browserQuery.length() > 0 && !name.toLowerCase(java.util.Locale.US).contains(browserQuery)) continue;
+                if (y >= rowY && y < rowY + 35) return name;
+                rowY += 35;
+            }
+            return null;
+        }
+
+        private float browserInstrumentStartY(float top) {
+            float y = top + 62 - s[4];
+            if (browserFilter != 2 && browserSamples != null) {
+                for (String name : browserSamples)
+                    if (browserQuery.isEmpty() || name.toLowerCase(java.util.Locale.US).contains(browserQuery)) y += 35;
+            }
+            return y + 19;
+        }
+
+        private void addBrowserInstrumentAt(float x, float y, float top) {
+            float start = browserInstrumentStartY(top);
+            int row = (int) ((y - start) / 30f);
+            int column = x < s[0] / 2f ? 0 : 1;
+            String[] instruments = {"Sine", "Sawtooth", "Square", "Triangle"};
+            int index = row * 2 + column;
+            if (row >= 0 && row < 2) addBuiltInInstrument(instruments[index]);
         }
 
         private void drawTabStrip(Canvas canvas) {
@@ -1180,6 +2290,7 @@ public class Main extends Activity {
                 else if (id >= 0) textX = x + (w - paint.measureText(label)) / 2f;
                 canvas.drawText(label, textX, y + h / 2f + 4 * s[2], paint); canvas.restore();
             }
+            drawNativePage(canvas);
             drawTransportBar(canvas);
             drawTabStrip(canvas);
             canvas.restore();
@@ -1189,6 +2300,8 @@ public class Main extends Activity {
         public boolean onTouchEvent(MotionEvent e) {
             float scale = getResources().getDisplayMetrics().density * Math.max(75, s[17]) / 100f;
             float x = e.getX() / scale, y = e.getY() / scale;
+            if (s[15] == 0 && s[11] >= 2 && s[11] <= 4 && y >= pageTop() && y <= pageBottom())
+                return onNativePageTouch(e, x, y);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = lastX = x;
